@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, CATEGORIES, FREQUENCIES } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ArrowLeft, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Save, Trash2, Sparkles, FileUp, Loader2, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 
 const blank = {
@@ -32,6 +32,10 @@ export default function PolicyForm() {
   const navigate = useNavigate();
   const [form, setForm] = useState(blank);
   const [saving, setSaving] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [pendingDocId, setPendingDocId] = useState(null);
+  const [extractedKeys, setExtractedKeys] = useState([]);
+  const fileRef = useRef();
 
   useEffect(() => {
     if (!isEdit) return;
@@ -46,6 +50,43 @@ export default function PolicyForm() {
   }, [id, isEdit]);
 
   const update = (k, v) => setForm(prev => ({ ...prev, [k]: v }));
+
+  const handlePdfAutofill = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) { toast.error("File too large (max 15 MB)"); return; }
+    setExtracting(true);
+    toast.loading("Reading PDF with AI…", { id: "ext" });
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await api.post("/extract-pdf", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      const ex = r.data.extracted_fields || {};
+      const filled = Object.keys(ex).filter(k => ex[k] !== null && ex[k] !== "");
+      setForm(prev => ({
+        ...prev,
+        name: ex.name ?? prev.name,
+        policy_number: ex.policy_number ?? prev.policy_number,
+        insurer: ex.insurer ?? prev.insurer,
+        policy_holder: ex.policy_holder ?? prev.policy_holder,
+        nominee: ex.nominee ?? prev.nominee,
+        premium_amount: ex.premium_amount ?? prev.premium_amount,
+        premium_frequency: ex.premium_frequency ?? prev.premium_frequency,
+        sum_assured: ex.sum_assured ?? prev.sum_assured,
+        start_date: ex.start_date ?? prev.start_date,
+        maturity_date: ex.maturity_date ?? prev.maturity_date,
+        coverage_details: ex.coverage_details ?? prev.coverage_details,
+      }));
+      setPendingDocId(r.data.document_id);
+      setExtractedKeys(filled);
+      toast.success(filled.length ? `Auto-filled ${filled.length} field${filled.length>1?"s":""}` : "PDF saved (no fields extracted)", { id: "ext" });
+    } catch (err) {
+      toast.error("Could not read PDF", { id: "ext" });
+    } finally {
+      setExtracting(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -65,6 +106,9 @@ export default function PolicyForm() {
         navigate(`/policies/${id}`);
       } else {
         const r = await api.post(`/policies`, payload);
+        if (pendingDocId) {
+          try { await api.post(`/documents/${pendingDocId}/attach/${r.data.id}`); } catch { /* non-fatal */ }
+        }
         toast.success("Policy added");
         navigate(`/policies/${r.data.id}`);
       }
@@ -93,7 +137,36 @@ export default function PolicyForm() {
       </button>
 
       <h1 className="text-3xl font-bold mb-2">{isEdit ? "Edit Policy" : "Add New Policy"}</h1>
-      <p className="text-[#5C5852] mb-8">Fill in what you know — you can always edit later.</p>
+      <p className="text-[#5C5852] mb-6">Fill in what you know — you can always edit later.</p>
+
+      {!isEdit && (
+        <div className="rounded-2xl bg-[#FAF3E2] border border-[#E8B059]/40 p-5 mb-8" data-testid="autofill-card">
+          <div className="flex items-start gap-4">
+            <div className="w-11 h-11 rounded-xl bg-[#E8B059] text-[#2D2A26] grid place-items-center shrink-0">
+              <Sparkles size={20}/>
+            </div>
+            <div className="flex-1">
+              <h3 className="font-bold text-base flex items-center gap-2">Auto-fill from PDF</h3>
+              <p className="text-sm text-[#5C5852] mt-0.5 mb-3">Upload your policy PDF — AI will read it and fill the form below for you. You can still edit anything before saving.</p>
+              <input ref={fileRef} type="file" accept="application/pdf" hidden onChange={handlePdfAutofill} data-testid="autofill-input"/>
+              <Button
+                type="button"
+                data-testid="autofill-btn"
+                disabled={extracting}
+                onClick={() => fileRef.current?.click()}
+                className="h-11 rounded-xl bg-[#4A6741] hover:bg-[#3B5234] text-white"
+              >
+                {extracting ? <><Loader2 size={16} className="mr-2 animate-spin"/> Reading PDF…</> : <><FileUp size={16} className="mr-2"/> Upload PDF & auto-fill</>}
+              </Button>
+              {extractedKeys.length > 0 && (
+                <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#3E7B52]/15 text-[#356A47] text-sm" data-testid="autofill-success">
+                  <CheckCircle2 size={14}/> Filled {extractedKeys.length} field{extractedKeys.length > 1 ? "s" : ""} — review below
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6" data-testid="policy-form">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

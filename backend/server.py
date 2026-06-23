@@ -381,7 +381,7 @@ async def delete_policy(policy_id: str, _=Depends(require_auth)):
 @api_router.get("/policies/{policy_id}/documents", response_model=List[Document])
 async def list_documents(policy_id: str, _=Depends(require_auth)):
     cursor = db.documents.find({"policy_id": policy_id, "is_deleted": False}).sort("created_at", -1)
-    items = [clean(d) async for d in cursor]
+    items = [clean(d) async for d in cursor if policy_id]
     return items
 
 @api_router.post("/policies/{policy_id}/documents", response_model=Document)
@@ -496,6 +496,56 @@ async def export_ledger_csv(_=Depends(require_auth)):
     return _csv_response(payments, headers, "famsure_ledger.csv")
 
 # ----- payments / ledger -----
+@api_router.post("/extract-pdf")
+async def extract_pdf_for_new_policy(
+    file: UploadFile = File(...),
+    _=Depends(require_auth),
+):
+    """Upload a PDF before creating a policy. Stores the document with no policy_id,
+    runs AI summary + extraction, and returns fields so the form can pre-fill itself."""
+    ext = (file.filename.rsplit(".", 1)[-1] or "pdf").lower()
+    if ext != "pdf":
+        raise HTTPException(400, "Only PDFs supported for auto-fill")
+    file_id = str(uuid.uuid4())
+    path = f"{APP_NAME}/pending/{file_id}.pdf"
+    data = await file.read()
+    content_type = file.content_type or "application/pdf"
+    try:
+        result = put_object(path, data, content_type)
+    except Exception as e:
+        raise HTTPException(500, f"Storage upload failed: {e}")
+
+    summary = await summarize_pdf(data, "policy_copy")
+    extracted = await extract_policy_fields(summary, "policy_copy")
+
+    document = Document(
+        id=file_id,
+        policy_id="",  # pending — to be attached on save
+        kind="policy_copy",
+        original_filename=file.filename,
+        storage_path=result["path"],
+        content_type=content_type,
+        size=result.get("size", len(data)),
+        ai_summary=summary,
+        extracted_fields=extracted or None,
+    )
+    await db.documents.insert_one(document.model_dump())
+    return {
+        "document_id": document.id,
+        "ai_summary": summary,
+        "extracted_fields": extracted or {},
+    }
+
+@api_router.post("/documents/{document_id}/attach/{policy_id}")
+async def attach_document(document_id: str, policy_id: str, _=Depends(require_auth)):
+    policy = await db.policies.find_one({"id": policy_id})
+    if not policy:
+        raise HTTPException(404, "Policy not found")
+    res = await db.documents.update_one({"id": document_id}, {"$set": {"policy_id": policy_id}})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Document not found")
+    return {"ok": True}
+
 @api_router.get("/policies/{policy_id}/payments", response_model=List[Payment])
 async def list_policy_payments(policy_id: str, _=Depends(require_auth)):
     cursor = db.payments.find({"policy_id": policy_id}).sort("paid_on", -1)
