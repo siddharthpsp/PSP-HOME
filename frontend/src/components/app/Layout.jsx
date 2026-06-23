@@ -1,11 +1,12 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { LayoutDashboard, FileText, LogOut, Plus, ShieldCheck, Receipt } from "lucide-react";
+import { LayoutDashboard, FileText, LogOut, Plus, ShieldCheck, Receipt, Settings as SettingsIcon } from "lucide-react";
 import { clearToken } from "@/lib/api";
 
 const navItems = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, testid: "nav-dashboard" },
   { to: "/policies", label: "Policies", icon: FileText, testid: "nav-policies" },
-  { to: "/ledger", label: "Ledger", icon: Receipt, testid: "nav-ledger" },
+  { to: "/ledger", label: "Payments", icon: Receipt, testid: "nav-ledger" },
+  { to: "/settings", label: "Settings", icon: SettingsIcon, testid: "nav-settings" },
 ];
 
 export default function Layout({ children }) {

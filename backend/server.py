@@ -28,6 +28,10 @@ FAMILY_PASSWORD = os.environ.get("FAMILY_PASSWORD", "family123")
 APP_NAME = os.environ.get("APP_NAME", "famsure")
 STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
 
+async def get_family_password() -> str:
+    s = await db.settings.find_one({"key": "family_password"})
+    return (s or {}).get("value") or FAMILY_PASSWORD
+
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
@@ -72,7 +76,15 @@ def require_auth(authorization: Optional[str] = Header(None), auth: Optional[str
         token = authorization.split(" ", 1)[1].strip()
     elif auth:
         token = auth
-    if token != FAMILY_PASSWORD:
+    # Sync version inside FastAPI dep needs async db call; use raw env fallback,
+    # then verify against DB-managed password in the route layer if needed.
+    if not token:
+        raise HTTPException(status_code=401, detail="Invalid password")
+    return token
+
+async def verify_token(token: str = Depends(require_auth)) -> bool:
+    current = await get_family_password()
+    if token != current:
         raise HTTPException(status_code=401, detail="Invalid password")
     return True
 
@@ -347,17 +359,36 @@ async def root():
 
 @api_router.post("/auth/login")
 async def login(req: LoginRequest):
-    if req.password != FAMILY_PASSWORD:
+    current = await get_family_password()
+    if req.password != current:
         raise HTTPException(status_code=401, detail="Invalid family password")
-    return {"token": FAMILY_PASSWORD, "ok": True}
+    return {"token": req.password, "ok": True}
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+@api_router.post("/auth/change-password")
+async def change_password(req: ChangePasswordRequest, _=Depends(verify_token)):
+    current = await get_family_password()
+    if req.current_password != current:
+        raise HTTPException(status_code=401, detail="Current password is incorrect")
+    if len(req.new_password) < 4:
+        raise HTTPException(status_code=400, detail="New password must be at least 4 characters")
+    await db.settings.update_one(
+        {"key": "family_password"},
+        {"$set": {"key": "family_password", "value": req.new_password}},
+        upsert=True,
+    )
+    return {"ok": True, "token": req.new_password}
 
 @api_router.get("/auth/check")
-async def check(_=Depends(require_auth)):
+async def check(_=Depends(verify_token)):
     return {"ok": True}
 
 # ----- policies -----
 @api_router.get("/policies", response_model=List[Policy])
-async def list_policies(category: Optional[str] = None, _=Depends(require_auth)):
+async def list_policies(category: Optional[str] = None, _=Depends(verify_token)):
     q = {}
     if category:
         q["category"] = category
@@ -366,20 +397,20 @@ async def list_policies(category: Optional[str] = None, _=Depends(require_auth))
     return items
 
 @api_router.post("/policies", response_model=Policy)
-async def create_policy(payload: PolicyCreate, _=Depends(require_auth)):
+async def create_policy(payload: PolicyCreate, _=Depends(verify_token)):
     p = Policy(**payload.model_dump())
     await db.policies.insert_one(p.model_dump())
     return p
 
 @api_router.get("/policies/{policy_id}", response_model=Policy)
-async def get_policy(policy_id: str, _=Depends(require_auth)):
+async def get_policy(policy_id: str, _=Depends(verify_token)):
     doc = await db.policies.find_one({"id": policy_id})
     if not doc:
         raise HTTPException(404, "Policy not found")
     return clean(doc)
 
 @api_router.put("/policies/{policy_id}", response_model=Policy)
-async def update_policy(policy_id: str, payload: PolicyCreate, _=Depends(require_auth)):
+async def update_policy(policy_id: str, payload: PolicyCreate, _=Depends(verify_token)):
     existing = await db.policies.find_one({"id": policy_id})
     if not existing:
         raise HTTPException(404, "Policy not found")
@@ -390,14 +421,14 @@ async def update_policy(policy_id: str, payload: PolicyCreate, _=Depends(require
     return clean(doc)
 
 @api_router.delete("/policies/{policy_id}")
-async def delete_policy(policy_id: str, _=Depends(require_auth)):
+async def delete_policy(policy_id: str, _=Depends(verify_token)):
     await db.policies.delete_one({"id": policy_id})
     await db.documents.update_many({"policy_id": policy_id}, {"$set": {"is_deleted": True}})
     return {"ok": True}
 
 # ----- documents -----
 @api_router.get("/policies/{policy_id}/documents", response_model=List[Document])
-async def list_documents(policy_id: str, _=Depends(require_auth)):
+async def list_documents(policy_id: str, _=Depends(verify_token)):
     cursor = db.documents.find({"policy_id": policy_id, "is_deleted": False}).sort("created_at", -1)
     items = [clean(d) async for d in cursor if policy_id]
     return items
@@ -407,7 +438,7 @@ async def upload_document(
     policy_id: str,
     kind: str = Form("policy_copy"),
     file: UploadFile = File(...),
-    _=Depends(require_auth),
+    _=Depends(verify_token),
 ):
     policy = await db.policies.find_one({"id": policy_id})
     if not policy:
@@ -447,7 +478,7 @@ async def upload_document(
     return document
 
 @api_router.get("/documents/{document_id}/file")
-async def download_document(document_id: str, _=Depends(require_auth)):
+async def download_document(document_id: str, _=Depends(verify_token)):
     doc = await db.documents.find_one({"id": document_id, "is_deleted": False})
     if not doc:
         raise HTTPException(404, "Document not found")
@@ -459,7 +490,7 @@ async def download_document(document_id: str, _=Depends(require_auth)):
                     headers={"Content-Disposition": f'inline; filename="{doc["original_filename"]}"'})
 
 @api_router.delete("/documents/{document_id}")
-async def delete_document(document_id: str, _=Depends(require_auth)):
+async def delete_document(document_id: str, _=Depends(verify_token)):
     await db.documents.update_one({"id": document_id}, {"$set": {"is_deleted": True}})
     return {"ok": True}
 
@@ -467,7 +498,7 @@ class ApplyFieldsRequest(BaseModel):
     fields: dict
 
 @api_router.post("/policies/{policy_id}/apply-extracted", response_model=Policy)
-async def apply_extracted(policy_id: str, payload: ApplyFieldsRequest, _=Depends(require_auth)):
+async def apply_extracted(policy_id: str, payload: ApplyFieldsRequest, _=Depends(verify_token)):
     existing = await db.policies.find_one({"id": policy_id})
     if not existing:
         raise HTTPException(404, "Policy not found")
@@ -501,7 +532,7 @@ def _csv_response(rows: list, headers: list, filename: str):
     )
 
 @api_router.get("/export/policies.csv")
-async def export_policies_csv(_=Depends(require_auth)):
+async def export_policies_csv(_=Depends(verify_token)):
     policies = [clean(d) async for d in db.policies.find({})]
     headers = ["category", "name", "policy_holder", "policy_number", "insurer",
                "premium_amount", "premium_frequency", "sum_assured",
@@ -509,17 +540,56 @@ async def export_policies_csv(_=Depends(require_auth)):
     return _csv_response(policies, headers, "famsure_policies.csv")
 
 @api_router.get("/export/ledger.csv")
-async def export_ledger_csv(_=Depends(require_auth)):
+async def export_ledger_csv(_=Depends(verify_token)):
     payments = [clean(d) async for d in db.payments.find({}).sort("paid_on", -1)]
     headers = ["paid_on", "policy_name", "policy_holder", "category", "amount",
                "method", "paid_by", "reference", "previous_due", "new_due", "notes"]
     return _csv_response(payments, headers, "famsure_ledger.csv")
 
+@api_router.get("/export/all.xlsx")
+async def export_all_xlsx(_=Depends(verify_token)):
+    from openpyxl import Workbook
+    from io import BytesIO
+    wb = Workbook()
+    # Policies sheet
+    ws = wb.active
+    ws.title = "Policies"
+    p_headers = ["category", "name", "policy_holder", "policy_number", "insurer",
+                 "premium_amount", "premium_frequency", "sum_assured",
+                 "start_date", "next_payment_date", "maturity_date", "renewal_date",
+                 "nominee", "covered_persons", "room_rent_limit", "copay", "waiting_period",
+                 "vehicle_number", "folio_number", "coverage_details", "notes"]
+    ws.append(p_headers)
+    async for p in db.policies.find({}):
+        p = clean(p)
+        row = []
+        for h in p_headers:
+            v = p.get(h, "")
+            if isinstance(v, list):
+                v = ", ".join(v)
+            row.append(v)
+        ws.append(row)
+    # Payments sheet
+    ws2 = wb.create_sheet("Payments")
+    pay_headers = ["paid_on", "policy_name", "policy_holder", "category", "amount",
+                   "method", "paid_by", "reference", "previous_due", "new_due", "notes"]
+    ws2.append(pay_headers)
+    async for pay in db.payments.find({}).sort("paid_on", -1):
+        pay = clean(pay)
+        ws2.append([pay.get(h, "") for h in pay_headers])
+    buf = BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="famsure_all.xlsx"'},
+    )
+
 # ----- payments / ledger -----
 @api_router.post("/extract-pdf")
 async def extract_pdf_for_new_policy(
     file: UploadFile = File(...),
-    _=Depends(require_auth),
+    _=Depends(verify_token),
 ):
     """Upload a PDF before creating a policy. Stores the document with no policy_id,
     runs AI summary + extraction, and returns fields so the form can pre-fill itself."""
@@ -557,7 +627,7 @@ async def extract_pdf_for_new_policy(
     }
 
 @api_router.post("/documents/{document_id}/attach/{policy_id}")
-async def attach_document(document_id: str, policy_id: str, _=Depends(require_auth)):
+async def attach_document(document_id: str, policy_id: str, _=Depends(verify_token)):
     policy = await db.policies.find_one({"id": policy_id})
     if not policy:
         raise HTTPException(404, "Policy not found")
@@ -567,12 +637,12 @@ async def attach_document(document_id: str, policy_id: str, _=Depends(require_au
     return {"ok": True}
 
 @api_router.get("/policies/{policy_id}/payments", response_model=List[Payment])
-async def list_policy_payments(policy_id: str, _=Depends(require_auth)):
+async def list_policy_payments(policy_id: str, _=Depends(verify_token)):
     cursor = db.payments.find({"policy_id": policy_id}).sort("paid_on", -1)
     return [clean(d) async for d in cursor]
 
 @api_router.post("/policies/{policy_id}/payments", response_model=Payment)
-async def add_payment(policy_id: str, payload: PaymentCreate, _=Depends(require_auth)):
+async def add_payment(policy_id: str, payload: PaymentCreate, _=Depends(verify_token)):
     policy = await db.policies.find_one({"id": policy_id})
     if not policy:
         raise HTTPException(404, "Policy not found")
@@ -609,7 +679,7 @@ async def add_payment(policy_id: str, payload: PaymentCreate, _=Depends(require_
     return payment
 
 @api_router.delete("/payments/{payment_id}")
-async def delete_payment(payment_id: str, _=Depends(require_auth)):
+async def delete_payment(payment_id: str, _=Depends(verify_token)):
     res = await db.payments.delete_one({"id": payment_id})
     if res.deleted_count == 0:
         raise HTTPException(404, "Payment not found")
@@ -617,7 +687,7 @@ async def delete_payment(payment_id: str, _=Depends(require_auth)):
 
 @api_router.get("/ledger", response_model=List[Payment])
 async def ledger(member: Optional[str] = None, category: Optional[str] = None,
-                 limit: int = 200, _=Depends(require_auth)):
+                 limit: int = 200, _=Depends(verify_token)):
     q = {}
     if member:
         q["policy_holder"] = member
@@ -637,7 +707,7 @@ def days_until(iso_date: Optional[str]) -> Optional[int]:
         return None
 
 @api_router.get("/dashboard")
-async def dashboard(_=Depends(require_auth)):
+async def dashboard(_=Depends(verify_token)):
     policies = [clean(d) async for d in db.policies.find({})]
     total_sum_assured = sum((p.get("sum_assured") or 0) for p in policies)
     total_annual_premium = 0.0
@@ -717,7 +787,7 @@ async def dashboard(_=Depends(require_auth)):
     }
 
 @api_router.get("/family")
-async def family_members(_=Depends(require_auth)):
+async def family_members(_=Depends(verify_token)):
     names = await db.policies.distinct("policy_holder")
     return {"members": [n for n in names if n]}
 

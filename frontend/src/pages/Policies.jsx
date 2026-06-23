@@ -58,11 +58,19 @@ export default function Policies() {
           onClick={() => downloadCsv("/export/policies.csv", "famsure_policies.csv")}
           className="rounded-xl border-[#E5E1D8] hover:bg-[#F4F1E9]"
         >
-          <Download size={16} className="mr-2"/> Export CSV
+          <Download size={16} className="mr-2"/> CSV
+        </Button>
+        <Button
+          data-testid="export-policies-xlsx"
+          variant="outline"
+          onClick={() => downloadCsv("/export/all.xlsx", "famsure_all.xlsx")}
+          className="rounded-xl border-[#E5E1D8] hover:bg-[#F4F1E9]"
+        >
+          <Download size={16} className="mr-2"/> Excel (policies + payments)
         </Button>
         <Link to="/wallet" data-testid="open-wallet-link">
           <Button variant="outline" className="rounded-xl border-[#E5E1D8] hover:bg-[#F4F1E9]">
-            <Printer size={16} className="mr-2"/> Printable family wallet
+            <Printer size={16} className="mr-2"/> PDF (printable wallet)
           </Button>
         </Link>
       </div>

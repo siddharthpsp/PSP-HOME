@@ -54,6 +54,13 @@ export default function Ledger() {
           >
             <Download size={16} className="mr-2"/> CSV
           </Button>
+          <Button
+            data-testid="export-ledger-xlsx"
+            onClick={() => downloadCsv("/export/all.xlsx", "famsure_all.xlsx")}
+            className="h-10 rounded-xl bg-white/15 hover:bg-white/25 text-white"
+          >
+            <Download size={16} className="mr-2"/> Excel
+          </Button>
         </div>
       </div>
 
