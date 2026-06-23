@@ -1,72 +1,366 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, UploadFile, File, Form, Header, Depends, Response, Query
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import io
+import uuid
 import logging
+import requests
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
+from typing import List, Optional
+from datetime import datetime, timezone, date
+from pypdf import PdfReader
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+# ---- env ----
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+EMERGENT_KEY = os.environ.get("EMERGENT_LLM_KEY")
+FAMILY_PASSWORD = os.environ.get("FAMILY_PASSWORD", "family123")
+APP_NAME = os.environ.get("APP_NAME", "famsure")
+STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
 
-# Create a router with the /api prefix
+app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
+# ---- storage ----
+storage_key: Optional[str] = None
+
+def init_storage():
+    global storage_key
+    if storage_key:
+        return storage_key
+    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
+    resp.raise_for_status()
+    storage_key = resp.json()["storage_key"]
+    return storage_key
+
+def put_object(path: str, data: bytes, content_type: str):
+    key = init_storage()
+    resp = requests.put(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": key, "Content-Type": content_type},
+        data=data, timeout=120
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+def get_object(path: str):
+    key = init_storage()
+    resp = requests.get(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": key}, timeout=60
+    )
+    resp.raise_for_status()
+    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+
+# ---- auth ----
+def require_auth(authorization: Optional[str] = Header(None), auth: Optional[str] = Query(None)):
+    token = None
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+    elif auth:
+        token = auth
+    if token != FAMILY_PASSWORD:
+        raise HTTPException(status_code=401, detail="Invalid password")
+    return True
+
+# ---- models ----
+class LoginRequest(BaseModel):
+    password: str
+
+class PolicyBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    category: str  # LIC, Life, Medical, Vehicle, Term, ULIP, MutualFund, FixedDeposit
+    name: str
+    policy_holder: str
+    policy_number: Optional[str] = ""
+    insurer: Optional[str] = ""
+    premium_amount: Optional[float] = 0.0
+    premium_frequency: Optional[str] = "Yearly"  # Monthly, Quarterly, Half-Yearly, Yearly, One-Time
+    sum_assured: Optional[float] = 0.0
+    start_date: Optional[str] = None  # ISO date string
+    next_payment_date: Optional[str] = None
+    maturity_date: Optional[str] = None
+    coverage_details: Optional[str] = ""  # what is included
+    nominee: Optional[str] = ""
+    notes: Optional[str] = ""
+
+class PolicyCreate(PolicyBase):
+    pass
+
+class Policy(PolicyBase):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class Document(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    policy_id: str
+    kind: str  # "policy_copy" or "receipt"
+    original_filename: str
+    storage_path: str
+    content_type: str
+    size: int
+    ai_summary: Optional[str] = ""
+    is_deleted: bool = False
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
-# Add your routes to the router instead of directly to app
+# ---- helpers ----
+def clean(doc: dict) -> dict:
+    if doc is None:
+        return None
+    doc.pop("_id", None)
+    return doc
+
+def extract_pdf_text(data: bytes, max_chars: int = 12000) -> str:
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        chunks = []
+        for page in reader.pages:
+            try:
+                chunks.append(page.extract_text() or "")
+            except Exception:
+                continue
+        text = "\n".join(chunks).strip()
+        return text[:max_chars]
+    except Exception as e:
+        logger.warning(f"PDF extract failed: {e}")
+        return ""
+
+async def summarize_with_claude(text: str, kind: str) -> str:
+    if not text.strip():
+        return "Could not extract text from PDF (might be a scanned image). Please add details manually."
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        system = (
+            "You are an insurance & finance assistant for an Indian family. "
+            "Summarize the uploaded document in clear, simple bullet points the whole family can understand. "
+            "Be concise. Use INR (₹) where amounts appear."
+        )
+        if kind == "receipt":
+            prompt = (
+                "This is a PAYMENT RECEIPT. Extract and present:\n"
+                "- Amount paid (₹)\n- Payment date\n- Policy / Reference number\n- Mode of payment\n- Next due date (if mentioned)\n- Any other key info.\n\n"
+                f"Document text:\n{text}"
+            )
+        else:
+            prompt = (
+                "This is an INSURANCE / INVESTMENT POLICY DOCUMENT. Extract and present:\n"
+                "- Policy / Plan name and number\n- Policyholder & nominee\n- Sum assured / Coverage amount (₹)\n"
+                "- Premium amount & frequency\n- Start date & maturity date\n- What is INCLUDED (key benefits & covers)\n"
+                "- What is EXCLUDED (if mentioned)\n- Key conditions / waiting periods.\n\n"
+                f"Document text:\n{text}"
+            )
+        chat = LlmChat(
+            api_key=EMERGENT_KEY,
+            session_id=f"doc-{uuid.uuid4()}",
+            system_message=system,
+        ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+        resp = await chat.send_message(UserMessage(text=prompt))
+        return str(resp).strip()
+    except Exception as e:
+        logger.exception("Claude summary failed")
+        return f"AI summary unavailable: {e}"
+
+# ---- routes ----
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "FamSure API", "ok": True}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api_router.post("/auth/login")
+async def login(req: LoginRequest):
+    if req.password != FAMILY_PASSWORD:
+        raise HTTPException(status_code=401, detail="Invalid family password")
+    return {"token": FAMILY_PASSWORD, "ok": True}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api_router.get("/auth/check")
+async def check(_=Depends(require_auth)):
+    return {"ok": True}
 
-# Include the router in the main app
+# ----- policies -----
+@api_router.get("/policies", response_model=List[Policy])
+async def list_policies(category: Optional[str] = None, _=Depends(require_auth)):
+    q = {}
+    if category:
+        q["category"] = category
+    cursor = db.policies.find(q).sort("created_at", -1)
+    items = [clean(d) async for d in cursor]
+    return items
+
+@api_router.post("/policies", response_model=Policy)
+async def create_policy(payload: PolicyCreate, _=Depends(require_auth)):
+    p = Policy(**payload.model_dump())
+    await db.policies.insert_one(p.model_dump())
+    return p
+
+@api_router.get("/policies/{policy_id}", response_model=Policy)
+async def get_policy(policy_id: str, _=Depends(require_auth)):
+    doc = await db.policies.find_one({"id": policy_id})
+    if not doc:
+        raise HTTPException(404, "Policy not found")
+    return clean(doc)
+
+@api_router.put("/policies/{policy_id}", response_model=Policy)
+async def update_policy(policy_id: str, payload: PolicyCreate, _=Depends(require_auth)):
+    existing = await db.policies.find_one({"id": policy_id})
+    if not existing:
+        raise HTTPException(404, "Policy not found")
+    update = payload.model_dump()
+    update["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db.policies.update_one({"id": policy_id}, {"$set": update})
+    doc = await db.policies.find_one({"id": policy_id})
+    return clean(doc)
+
+@api_router.delete("/policies/{policy_id}")
+async def delete_policy(policy_id: str, _=Depends(require_auth)):
+    await db.policies.delete_one({"id": policy_id})
+    await db.documents.update_many({"policy_id": policy_id}, {"$set": {"is_deleted": True}})
+    return {"ok": True}
+
+# ----- documents -----
+@api_router.get("/policies/{policy_id}/documents", response_model=List[Document])
+async def list_documents(policy_id: str, _=Depends(require_auth)):
+    cursor = db.documents.find({"policy_id": policy_id, "is_deleted": False}).sort("created_at", -1)
+    items = [clean(d) async for d in cursor]
+    return items
+
+@api_router.post("/policies/{policy_id}/documents", response_model=Document)
+async def upload_document(
+    policy_id: str,
+    kind: str = Form("policy_copy"),
+    file: UploadFile = File(...),
+    _=Depends(require_auth),
+):
+    policy = await db.policies.find_one({"id": policy_id})
+    if not policy:
+        raise HTTPException(404, "Policy not found")
+
+    ext = (file.filename.rsplit(".", 1)[-1] or "pdf").lower()
+    file_id = str(uuid.uuid4())
+    path = f"{APP_NAME}/policies/{policy_id}/{file_id}.{ext}"
+    data = await file.read()
+    content_type = file.content_type or "application/pdf"
+
+    try:
+        result = put_object(path, data, content_type)
+    except Exception as e:
+        logger.exception("storage upload failed")
+        raise HTTPException(500, f"Storage upload failed: {e}")
+
+    # AI summary (PDFs only)
+    summary = ""
+    if ext == "pdf":
+        text = extract_pdf_text(data)
+        summary = await summarize_with_claude(text, kind)
+
+    document = Document(
+        id=file_id,
+        policy_id=policy_id,
+        kind=kind,
+        original_filename=file.filename,
+        storage_path=result["path"],
+        content_type=content_type,
+        size=result.get("size", len(data)),
+        ai_summary=summary,
+    )
+    await db.documents.insert_one(document.model_dump())
+    return document
+
+@api_router.get("/documents/{document_id}/file")
+async def download_document(document_id: str, _=Depends(require_auth)):
+    doc = await db.documents.find_one({"id": document_id, "is_deleted": False})
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    try:
+        data, ct = get_object(doc["storage_path"])
+    except Exception as e:
+        raise HTTPException(500, f"Storage fetch failed: {e}")
+    return Response(content=data, media_type=doc.get("content_type") or ct,
+                    headers={"Content-Disposition": f'inline; filename="{doc["original_filename"]}"'})
+
+@api_router.delete("/documents/{document_id}")
+async def delete_document(document_id: str, _=Depends(require_auth)):
+    await db.documents.update_one({"id": document_id}, {"$set": {"is_deleted": True}})
+    return {"ok": True}
+
+# ----- dashboard / reminders -----
+def days_until(iso_date: Optional[str]) -> Optional[int]:
+    if not iso_date:
+        return None
+    try:
+        d = datetime.fromisoformat(iso_date).date()
+        return (d - date.today()).days
+    except Exception:
+        return None
+
+@api_router.get("/dashboard")
+async def dashboard(_=Depends(require_auth)):
+    policies = [clean(d) async for d in db.policies.find({})]
+    total_sum_assured = sum((p.get("sum_assured") or 0) for p in policies)
+    total_annual_premium = 0.0
+    freq_map = {"Monthly": 12, "Quarterly": 4, "Half-Yearly": 2, "Yearly": 1, "One-Time": 0}
+    for p in policies:
+        prem = p.get("premium_amount") or 0
+        freq = freq_map.get(p.get("premium_frequency") or "Yearly", 1)
+        total_annual_premium += prem * freq
+
+    upcoming_payments = []
+    upcoming_maturities = []
+    for p in policies:
+        d_pay = days_until(p.get("next_payment_date"))
+        if d_pay is not None and d_pay <= 60:
+            upcoming_payments.append({
+                "policy_id": p["id"], "name": p["name"], "policy_holder": p["policy_holder"],
+                "category": p["category"], "amount": p.get("premium_amount"),
+                "date": p.get("next_payment_date"), "days": d_pay,
+            })
+        d_mat = days_until(p.get("maturity_date"))
+        if d_mat is not None and d_mat <= 365:
+            upcoming_maturities.append({
+                "policy_id": p["id"], "name": p["name"], "policy_holder": p["policy_holder"],
+                "category": p["category"], "sum_assured": p.get("sum_assured"),
+                "date": p.get("maturity_date"), "days": d_mat,
+            })
+    upcoming_payments.sort(key=lambda x: x["days"])
+    upcoming_maturities.sort(key=lambda x: x["days"])
+
+    # by category breakdown
+    by_category = {}
+    for p in policies:
+        c = p["category"]
+        by_category[c] = by_category.get(c, 0) + 1
+    # by family member
+    by_member = {}
+    for p in policies:
+        m = p["policy_holder"] or "—"
+        by_member[m] = by_member.get(m, 0) + 1
+
+    return {
+        "total_policies": len(policies),
+        "total_sum_assured": total_sum_assured,
+        "total_annual_premium": total_annual_premium,
+        "upcoming_payments": upcoming_payments[:10],
+        "upcoming_maturities": upcoming_maturities[:10],
+        "by_category": [{"category": k, "count": v} for k, v in by_category.items()],
+        "by_member": [{"member": k, "count": v} for k, v in by_member.items()],
+    }
+
+@api_router.get("/family")
+async def family_members(_=Depends(require_auth)):
+    names = await db.policies.distinct("policy_holder")
+    return {"members": [n for n in names if n]}
+
+# include router
 app.include_router(api_router)
 
 app.add_middleware(
@@ -77,12 +371,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+@app.on_event("startup")
+async def startup_event():
+    try:
+        init_storage()
+        logger.info("Storage initialized")
+    except Exception as e:
+        logger.error(f"Storage init failed: {e}")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

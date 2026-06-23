@@ -1,0 +1,149 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { api, formatINR, daysLabel, CATEGORIES } from "@/lib/api";
+import { CalendarClock, TrendingUp, Wallet, ShieldCheck, Plus, ArrowRight, AlertCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+const categoryLabel = (k) => CATEGORIES.find(c => c.key === k)?.label || k;
+
+const Stat = ({ icon: Icon, label, value, tone = "primary", testid }) => {
+  const tones = {
+    primary: "bg-[#4A6741] text-white",
+    gold: "bg-[#E8B059] text-[#2D2A26]",
+    soft: "bg-white border border-[#E5E1D8] text-[#2D2A26]",
+  };
+  return (
+    <div data-testid={testid} className={`lift-card rounded-2xl p-6 ${tones[tone]}`}>
+      <div className={`w-10 h-10 rounded-xl grid place-items-center mb-5 ${tone === 'soft' ? 'bg-[#F4F1E9]' : 'bg-white/15'}`}>
+        <Icon size={20} strokeWidth={2.1} />
+      </div>
+      <div className={`text-sm ${tone === 'primary' ? 'opacity-80' : 'text-[#5C5852]'}`}>{label}</div>
+      <div className="text-3xl font-bold font-[Manrope] mt-1">{value}</div>
+    </div>
+  );
+};
+
+export default function Dashboard() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api.get("/dashboard").then(r => setData(r.data)).finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <div className="p-10 text-[#5C5852]">Loading dashboard…</div>;
+  if (!data) return <div className="p-10 text-[#5C5852]">No data.</div>;
+
+  const empty = data.total_policies === 0;
+
+  return (
+    <div className="p-6 lg:p-10 max-w-7xl mx-auto fade-up">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+        <div>
+          <div className="text-sm text-[#5C5852] mb-2 tracking-wide uppercase">Family vault</div>
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold">Hello, family 👋</h1>
+          <p className="text-[#5C5852] mt-2 max-w-2xl">Every policy, premium and document — at a glance.</p>
+        </div>
+        <Link to="/policies/new" data-testid="dashboard-add-policy-btn">
+          <Button className="h-12 rounded-xl bg-[#4A6741] hover:bg-[#3B5234] text-white px-6">
+            <Plus size={18} className="mr-2" /> Add Policy
+          </Button>
+        </Link>
+      </div>
+
+      {empty && (
+        <div data-testid="empty-state" className="rounded-3xl border border-[#E5E1D8] bg-white p-10 text-center mb-10">
+          <img src="https://images.unsplash.com/photo-1585119192382-71236d43b689?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzh8MHwxfHNlYXJjaHwxfHxkb2N1bWVudHMlMjBvbiUyMHdvb2RlbiUyMGRlc2slMjB3YXJtfGVufDB8fHx8MTc4MjE3ODk4OHww&ixlib=rb-4.1.0&q=85"
+            alt="Start" className="w-40 h-40 object-cover rounded-2xl mx-auto mb-6" />
+          <h3 className="text-2xl font-bold mb-2">Start with your first policy</h3>
+          <p className="text-[#5C5852] mb-6 max-w-md mx-auto">Add an LIC plan, health insurance, FD or SIP — and we&apos;ll start tracking premiums & maturities for your whole family.</p>
+          <Link to="/policies/new"><Button className="h-11 rounded-xl bg-[#4A6741] hover:bg-[#3B5234] text-white px-6">Add your first policy</Button></Link>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 stagger mb-12">
+        <Stat testid="stat-policies" icon={ShieldCheck} label="Total Policies" value={data.total_policies} tone="primary" />
+        <Stat testid="stat-sum-assured" icon={TrendingUp} label="Total Sum Assured" value={formatINR(data.total_sum_assured)} tone="soft" />
+        <Stat testid="stat-annual-premium" icon={Wallet} label="Annual Premium" value={formatINR(data.total_annual_premium)} tone="soft" />
+        <Stat testid="stat-upcoming" icon={CalendarClock} label="Upcoming Payments" value={data.upcoming_payments.length} tone="gold" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-2xl border border-[#E5E1D8] bg-white p-6">
+          <div className="flex items-center justify-between mb-5">
+            <h3 className="text-xl font-bold flex items-center gap-2"><CalendarClock size={20} className="text-[#C77B31]"/> Upcoming Payments</h3>
+            <Link to="/policies" className="text-sm text-[#4A6741] flex items-center gap-1 hover:underline">View all <ArrowRight size={14}/></Link>
+          </div>
+          {data.upcoming_payments.length === 0 ? (
+            <p className="text-[#5C5852] text-sm">No payments due in the next 60 days.</p>
+          ) : (
+            <ul className="divide-y divide-[#F0EBE0]" data-testid="upcoming-payments-list">
+              {data.upcoming_payments.map((p) => (
+                <li key={p.policy_id + p.date} className="py-4 flex items-center justify-between gap-4">
+                  <div>
+                    <Link to={`/policies/${p.policy_id}`} className="font-semibold hover:underline">{p.name}</Link>
+                    <div className="text-sm text-[#5C5852]">{p.policy_holder} · {categoryLabel(p.category)}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-[#2D2A26]">{formatINR(p.amount)}</div>
+                    <div className={`text-xs mt-1 ${p.days < 7 ? "text-[#C77B31]" : "text-[#5C5852]"}`}>{daysLabel(p.days)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-[#E5E1D8] bg-white p-6">
+          <div className="flex items-center justify-between mb-5">
+            <h3 className="text-xl font-bold flex items-center gap-2"><AlertCircle size={20} className="text-[#3E7B52]"/> Upcoming Maturities</h3>
+          </div>
+          {data.upcoming_maturities.length === 0 ? (
+            <p className="text-[#5C5852] text-sm">No maturities in the next 365 days.</p>
+          ) : (
+            <ul className="divide-y divide-[#F0EBE0]" data-testid="upcoming-maturities-list">
+              {data.upcoming_maturities.map((p) => (
+                <li key={p.policy_id} className="py-4 flex items-center justify-between gap-4">
+                  <div>
+                    <Link to={`/policies/${p.policy_id}`} className="font-semibold hover:underline">{p.name}</Link>
+                    <div className="text-sm text-[#5C5852]">{p.policy_holder} · {categoryLabel(p.category)}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-[#3E7B52]">{formatINR(p.sum_assured)}</div>
+                    <div className="text-xs mt-1 text-[#5C5852]">{daysLabel(p.days)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {data.by_category.length > 0 && (
+          <div className="rounded-2xl border border-[#E5E1D8] bg-white p-6">
+            <h3 className="text-xl font-bold mb-5">By Category</h3>
+            <div className="flex flex-wrap gap-2">
+              {data.by_category.map(c => (
+                <Link key={c.category} to={`/policies?category=${c.category}`} className="px-4 py-2 rounded-full bg-[#F4F1E9] text-[#2D2A26] text-sm hover:bg-[#E8B059]/40 transition-colors">
+                  {categoryLabel(c.category)} · <span className="font-semibold">{c.count}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {data.by_member.length > 0 && (
+          <div className="rounded-2xl border border-[#E5E1D8] bg-white p-6">
+            <h3 className="text-xl font-bold mb-5">By Family Member</h3>
+            <div className="flex flex-wrap gap-2">
+              {data.by_member.map(m => (
+                <span key={m.member} className="px-4 py-2 rounded-full bg-[#4A6741]/10 text-[#4A6741] text-sm">
+                  {m.member} · <span className="font-semibold">{m.count}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

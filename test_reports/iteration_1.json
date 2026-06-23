@@ -1,0 +1,28 @@
+{
+  "summary": "First-finish smoke test of FamSure backend (auth, policies CRUD, dashboard, document upload + Claude AI summary, file download/delete) and core frontend flow (login -> dashboard -> add policy -> policy detail with upload UI). All critical endpoints and the primary UI happy-path work end-to-end.",
+  "tested_scope": ["backend", "frontend", "auth", "integration"],
+  "passed": [
+    "GET /api/ returns 200 ok",
+    "POST /api/auth/login wrong password -> 401",
+    "POST /api/auth/login with family123 -> 200 returns token=family123",
+    "GET /api/auth/check without token -> 401; with Bearer family123 -> 200",
+    "POST /api/policies creates policy; GET /api/policies lists; ?category=Life filters; GET /{id}, PUT /{id} (notes updated), DELETE /{id} all 200",
+    "GET /api/dashboard returns total_policies, total_sum_assured, total_annual_premium, upcoming_payments, upcoming_maturities, by_category, by_member (verified annual premium math: 12000 * Yearly=1 -> 12000)",
+    "POST /api/policies/{id}/documents with real reportlab-generated PDF -> 200; ai_summary populated (1276 chars) by Claude Sonnet 4.5 with formatted INR breakdown",
+    "GET /api/policies/{id}/documents lists docs; GET /api/documents/{id}/file streams application/pdf bytes; DELETE /api/documents/{id} soft-deletes (200)",
+    "Object storage (Emergent) init at startup and round-trip put/get verified",
+    "Frontend /login accepts family123 and routes to / (dashboard)",
+    "Dashboard renders stat-policies and stat-sum-assured testids and reflects newly created policy (count 0 -> 1)",
+    "Add Policy form (form-name, form-holder, form-category, form-save-btn) creates a policy and redirects to /policies/{id}",
+    "PolicyDetail shows upload-btn, file-input, kind-policy and kind-receipt toggles"
+  ],
+  "failed": [],
+  "minor_observations": [
+    "When a PDF has no extractable text, ai_summary correctly falls back to a friendly 'Could not extract text...' message (not a bug).",
+    "docs-list testid is only rendered after at least one document is uploaded (conditional rendering, expected)."
+  ],
+  "action_items": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true
+}
