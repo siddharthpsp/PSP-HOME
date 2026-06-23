@@ -1,0 +1,110 @@
+{
+  "theme": "LIGHT",
+  "archetype": "1 (Organic & Earthy)",
+  "emotional_tone": "Warm, trustworthy, approachable, family-oriented, clear. Designed to be elder-friendly and reassuring.",
+  "colors": {
+    "primary": {
+      "DEFAULT": "#4A6741",
+      "foreground": "#FFFFFF",
+      "hover": "#3B5234"
+    },
+    "secondary": {
+      "DEFAULT": "#E8B059",
+      "foreground": "#1A1A1A",
+      "hover": "#D69F4C"
+    },
+    "background": {
+      "DEFAULT": "#FDFBF7",
+      "secondary": "#F4F1E9"
+    },
+    "card": {
+      "DEFAULT": "#FFFFFF",
+      "border": "#E5E1D8"
+    },
+    "text": {
+      "primary": "#2D2A26",
+      "secondary": "#5C5852"
+    },
+    "status": {
+      "success": "#3E7B52",
+      "warning": "#C77B31",
+      "error": "#B04238",
+      "info": "#4A7B8C"
+    }
+  },
+  "typography": {
+    "headings": {
+      "family": "Manrope, sans-serif",
+      "weight": "600",
+      "tracking": "tracking-tight"
+    },
+    "body": {
+      "family": "'IBM Plex Sans', sans-serif",
+      "size": "text-base sm:text-lg",
+      "leading": "leading-relaxed"
+    },
+    "hierarchy": {
+      "h1": "text-3xl sm:text-4xl lg:text-5xl",
+      "h2": "text-2xl sm:text-3xl",
+      "h3": "text-xl sm:text-2xl",
+      "h4": "text-lg sm:text-xl",
+      "body": "text-base sm:text-lg",
+      "small": "text-sm tracking-wide"
+    }
+  },
+  "layout": {
+    "spacing_system": "Generous spacing. Use p-6, p-8 for cards. Use gap-6 or gap-8 between grid items to reduce cognitive load.",
+    "dashboard_grid": "Mode B (Control Room) with elderly-friendly tweaks. grid-cols-1 md:grid-cols-2 lg:grid-cols-3. Focus on 5-7 metrics max.",
+    "alignment": "Left-align data. Center-align empty states or welcome banners.",
+    "radius": "rounded-2xl for outer cards, rounded-xl for inner elements."
+  },
+  "components": {
+    "cards": "Solid background (white) with 1px border (#E5E1D8), no shadow by default. Use subtle lift (-translate-y-1) and shadow-md on hover.",
+    "navigation": "Persistent left sidebar or clean top nav. Avoid hiding menus behind a hamburger on desktop. Large touch targets.",
+    "buttons": "min-h-[44px] for accessibility. Primary buttons in deep sage (#4A6741).",
+    "forms": "Clear labels, large inputs (Shadcn customized). No placeholder-only inputs.",
+    "tables": "Use Shadcn tables but increase cell padding (p-4). text-base for rows."
+  },
+  "motion": {
+    "hover": "Subtle -translate-y-1, transition: transform 0.2s ease, box-shadow 0.2s ease",
+    "stagger": "List items and table rows should fade in sequentially on load."
+  },
+  "media": {
+    "images": [
+      {
+        "category": "hero_banner",
+        "url": "https://images.unsplash.com/photo-1681311311149-7254102442de?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAxODF8MHwxfHNlYXJjaHwyfHxoYXBweSUyMGZhbWlseSUyMHBvcnRyYWl0JTIwd2FybSUyMGxpZ2h0fGVufDB8fHx8MTc4MjE3ODk4OHww&ixlib=rb-4.1.0&q=85",
+        "description": "Happy family portrait in warm light. Use as a soft background banner with heavy opacity overlay (e.g., bg-white/80) so text remains highly readable."
+      },
+      {
+        "category": "empty_state_documents",
+        "url": "https://images.unsplash.com/photo-1585119192382-71236d43b689?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzh8MHwxfHNlYXJjaHwxfHxkb2N1bWVudHMlMjBvbiUyMHdvb2RlbiUyMGRlc2slMjB3YXJtfGVufDB8fHx8MTc4MjE3ODk4OHww&ixlib=rb-4.1.0&q=85",
+        "description": "White paper on wooden desk. Use for 'No policies added yet' or document upload empty states."
+      }
+    ],
+    "icons": {
+      "library": "lucide-react",
+      "style": "Use stroke-width 2, size 20 or 24 for excellent legibility."
+    }
+  },
+  "features_specific_guidance": {
+    "dashboard": "Place a prominent 'Next Upcoming Payment' card in the top-left quadrant (F-pattern). Summarize total family sum assured clearly.",
+    "reminders": "Use warm terracotta warning colors for upcoming dates. Format dates in natural language (e.g., 'Next Tuesday', 'In 5 Days').",
+    "pdf_upload": "Create a large, friendly dropzone. When AI summarizes the PDF, display the text in a 'Muted Gold' tinted card so it feels like a helpful insight.",
+    "family_sharing": "Use clear pill-shaped tabs or large avatars at the top to filter dashboard by family member. Allow 'All Family' as default."
+  },
+  "accessibility": {
+    "contrast": "Text must meet 4.5:1 ratio against backgrounds. Use dark charcoal (#2D2A26) instead of light grays for text.",
+    "tap_targets": "Ensure all links and buttons are at least 44x44px. This is non-negotiable for elderly users.",
+    "testing": "All interactive elements MUST include data-testid attribute for reliable automated testing."
+  },
+  "instructions_to_main_agent": [
+    "Use pure HTML + Tailwind for structural/marketing sections, and heavily customized Shadcn UI for interactive panels, tables, and forms.",
+    "DO NOT use Inter font. Use Manrope for headings and IBM Plex Sans for body text.",
+    "Maintain the Organic & Earthy palette. No generic tech purple or neon green.",
+    "Implement the app using JavaScript (.jsx/.js files), not TypeScript (.tsx/.ts files).",
+    "Ensure all interactive elements have data-testid attributes.",
+    "Do not use card components everywhere. Use flat, rectangular layouts with generous padding where appropriate to avoid visual fatigue.",
+    "Ensure the hero_banner image is used respectfully with an overlay so text on top is strictly readable."
+  ]
+}
