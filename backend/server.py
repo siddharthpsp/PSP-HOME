@@ -93,9 +93,19 @@ class PolicyBase(BaseModel):
     start_date: Optional[str] = None  # ISO date string
     next_payment_date: Optional[str] = None
     maturity_date: Optional[str] = None
+    renewal_date: Optional[str] = None  # for medical / vehicle (yearly renewals)
     coverage_details: Optional[str] = ""  # what is included
     nominee: Optional[str] = ""
     notes: Optional[str] = ""
+    # Medical / Health-specific
+    covered_persons: Optional[List[str]] = None  # family members covered (floater / individual)
+    room_rent_limit: Optional[str] = ""
+    copay: Optional[str] = ""
+    waiting_period: Optional[str] = ""
+    # Vehicle-specific
+    vehicle_number: Optional[str] = ""
+    # Mutual fund / FD
+    folio_number: Optional[str] = ""
 
 class PolicyCreate(PolicyBase):
     pass
@@ -283,19 +293,27 @@ async def extract_policy_fields(summary_text: str, kind: str) -> dict:
             "Only output valid JSON. No prose, no markdown fences."
         )
         prompt = (
-            "From the summary below, extract these fields. Return strict JSON with EXACTLY these keys "
-            "(use null if a field is not present):\n"
+            "From the policy/investment document summary below, extract these fields. "
+            "Return STRICT JSON with EXACTLY these keys (use null if a field is not present):\n"
             "{\n"
+            '  "category": one of ["LIC","Life","Medical","Vehicle","Term","ULIP","MutualFund","FixedDeposit"] (best guess; "Medical" for mediclaim/health/hospitalisation),\n'
             '  "name": str (plan name),\n'
             '  "policy_number": str,\n'
             '  "insurer": str,\n'
-            '  "policy_holder": str,\n'
+            '  "policy_holder": str (primary proposer / first insured),\n'
             '  "nominee": str,\n'
             '  "premium_amount": number (INR, just the number),\n'
             '  "premium_frequency": one of ["Monthly","Quarterly","Half-Yearly","Yearly","One-Time"],\n'
-            '  "sum_assured": number (INR),\n'
+            '  "sum_assured": number (INR; for medical use sum insured / family floater amount),\n'
             '  "start_date": str (YYYY-MM-DD),\n'
-            '  "maturity_date": str (YYYY-MM-DD),\n'
+            '  "maturity_date": str (YYYY-MM-DD; only for LIC/Life/Term/ULIP/FixedDeposit; null for Medical/Vehicle/MutualFund),\n'
+            '  "renewal_date": str (YYYY-MM-DD; only for Medical/Vehicle yearly renewals; null otherwise),\n'
+            '  "covered_persons": array of strings (only for Medical — names of all insured family members),\n'
+            '  "room_rent_limit": str (Medical — e.g., "1% of SI" or "₹5000/day"),\n'
+            '  "copay": str (Medical — e.g., "10% on age >60"),\n'
+            '  "waiting_period": str (Medical — e.g., "30 days initial / 2 yrs PED"),\n'
+            '  "vehicle_number": str (Vehicle only),\n'
+            '  "folio_number": str (MutualFund only),\n'
             '  "coverage_details": str (concise bullet list of what is included)\n'
             "}\n\n"
             f"Summary:\n{summary_text}"
@@ -453,9 +471,11 @@ async def apply_extracted(policy_id: str, payload: ApplyFieldsRequest, _=Depends
     existing = await db.policies.find_one({"id": policy_id})
     if not existing:
         raise HTTPException(404, "Policy not found")
-    allowed = {"name", "policy_number", "insurer", "policy_holder", "nominee",
+    allowed = {"category", "name", "policy_number", "insurer", "policy_holder", "nominee",
                "premium_amount", "premium_frequency", "sum_assured",
-               "start_date", "maturity_date", "coverage_details"}
+               "start_date", "maturity_date", "renewal_date", "coverage_details",
+               "covered_persons", "room_rent_limit", "copay", "waiting_period",
+               "vehicle_number", "folio_number"}
     update = {k: v for k, v in (payload.fields or {}).items() if k in allowed and v not in (None, "")}
     if not update:
         raise HTTPException(400, "No applicable fields")
@@ -629,6 +649,8 @@ async def dashboard(_=Depends(require_auth)):
 
     upcoming_payments = []
     upcoming_maturities = []
+    upcoming_renewals = []
+    medical_cover = []
     for p in policies:
         d_pay = days_until(p.get("next_payment_date"))
         if d_pay is not None and d_pay <= 60:
@@ -644,8 +666,24 @@ async def dashboard(_=Depends(require_auth)):
                 "category": p["category"], "sum_assured": p.get("sum_assured"),
                 "date": p.get("maturity_date"), "days": d_mat,
             })
+        d_ren = days_until(p.get("renewal_date"))
+        if d_ren is not None and d_ren <= 90:
+            upcoming_renewals.append({
+                "policy_id": p["id"], "name": p["name"], "policy_holder": p["policy_holder"],
+                "category": p["category"], "amount": p.get("premium_amount"),
+                "date": p.get("renewal_date"), "days": d_ren,
+            })
+        if p.get("category") == "Medical":
+            medical_cover.append({
+                "policy_id": p["id"], "name": p["name"],
+                "sum_insured": p.get("sum_assured"),
+                "covered_persons": p.get("covered_persons") or [p.get("policy_holder")],
+                "renewal_date": p.get("renewal_date"),
+                "insurer": p.get("insurer"),
+            })
     upcoming_payments.sort(key=lambda x: x["days"])
     upcoming_maturities.sort(key=lambda x: x["days"])
+    upcoming_renewals.sort(key=lambda x: x["days"])
 
     # by category breakdown
     by_category = {}
@@ -672,6 +710,8 @@ async def dashboard(_=Depends(require_auth)):
         "total_paid_ytd": total_paid_ytd,
         "upcoming_payments": upcoming_payments[:10],
         "upcoming_maturities": upcoming_maturities[:10],
+        "upcoming_renewals": upcoming_renewals[:10],
+        "medical_cover": medical_cover,
         "by_category": [{"category": k, "count": v} for k, v in by_category.items()],
         "by_member": [{"member": k, "count": v} for k, v in by_member.items()],
     }

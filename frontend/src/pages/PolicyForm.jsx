@@ -21,9 +21,16 @@ const blank = {
   start_date: "",
   next_payment_date: "",
   maturity_date: "",
+  renewal_date: "",
   coverage_details: "",
   nominee: "",
   notes: "",
+  covered_persons: "",
+  room_rent_limit: "",
+  copay: "",
+  waiting_period: "",
+  vehicle_number: "",
+  folio_number: "",
 };
 
 export default function PolicyForm() {
@@ -45,6 +52,7 @@ export default function PolicyForm() {
         ...blank, ...d,
         premium_amount: d.premium_amount || "",
         sum_assured: d.sum_assured || "",
+        covered_persons: Array.isArray(d.covered_persons) ? d.covered_persons.join(", ") : (d.covered_persons || ""),
       });
     });
   }, [id, isEdit]);
@@ -65,6 +73,7 @@ export default function PolicyForm() {
       const filled = Object.keys(ex).filter(k => ex[k] !== null && ex[k] !== "");
       setForm(prev => ({
         ...prev,
+        category: ex.category ?? prev.category,
         name: ex.name ?? prev.name,
         policy_number: ex.policy_number ?? prev.policy_number,
         insurer: ex.insurer ?? prev.insurer,
@@ -75,7 +84,14 @@ export default function PolicyForm() {
         sum_assured: ex.sum_assured ?? prev.sum_assured,
         start_date: ex.start_date ?? prev.start_date,
         maturity_date: ex.maturity_date ?? prev.maturity_date,
+        renewal_date: ex.renewal_date ?? prev.renewal_date,
         coverage_details: ex.coverage_details ?? prev.coverage_details,
+        covered_persons: Array.isArray(ex.covered_persons) ? ex.covered_persons.join(", ") : (ex.covered_persons ?? prev.covered_persons),
+        room_rent_limit: ex.room_rent_limit ?? prev.room_rent_limit,
+        copay: ex.copay ?? prev.copay,
+        waiting_period: ex.waiting_period ?? prev.waiting_period,
+        vehicle_number: ex.vehicle_number ?? prev.vehicle_number,
+        folio_number: ex.folio_number ?? prev.folio_number,
       }));
       setPendingDocId(r.data.document_id);
       setExtractedKeys(filled);
@@ -99,6 +115,10 @@ export default function PolicyForm() {
         start_date: form.start_date || null,
         next_payment_date: form.next_payment_date || null,
         maturity_date: form.maturity_date || null,
+        renewal_date: form.renewal_date || null,
+        covered_persons: typeof form.covered_persons === "string"
+          ? form.covered_persons.split(",").map(s => s.trim()).filter(Boolean)
+          : (form.covered_persons || []),
       };
       if (isEdit) {
         await api.put(`/policies/${id}`, payload);
@@ -228,10 +248,51 @@ export default function PolicyForm() {
             <Label className="mb-2 block">Next payment date (reminder)</Label>
             <Input data-testid="form-next-payment" type="date" value={form.next_payment_date || ""} onChange={(e) => update("next_payment_date", e.target.value)} className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
           </div>
-          <div>
-            <Label className="mb-2 block">Maturity date</Label>
-            <Input data-testid="form-maturity" type="date" value={form.maturity_date || ""} onChange={(e) => update("maturity_date", e.target.value)} className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
-          </div>
+          {["Medical", "Vehicle"].includes(form.category) ? (
+            <div>
+              <Label className="mb-2 block">Renewal date</Label>
+              <Input data-testid="form-renewal" type="date" value={form.renewal_date || ""} onChange={(e) => update("renewal_date", e.target.value)} className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
+            </div>
+          ) : (
+            <div>
+              <Label className="mb-2 block">Maturity date</Label>
+              <Input data-testid="form-maturity" type="date" value={form.maturity_date || ""} onChange={(e) => update("maturity_date", e.target.value)} className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
+            </div>
+          )}
+
+          {form.category === "Medical" && (
+            <>
+              <div className="md:col-span-2">
+                <Label className="mb-2 block">Covered persons (comma-separated names)</Label>
+                <Input data-testid="form-covered" value={form.covered_persons} onChange={(e) => update("covered_persons", e.target.value)} placeholder="e.g. Ramesh, Sita, Aarav, Riya" className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
+                <p className="text-xs text-[#5C5852] mt-1">List every family member insured under this mediclaim (family floater or individual).</p>
+              </div>
+              <div>
+                <Label className="mb-2 block">Room rent limit</Label>
+                <Input data-testid="form-room-rent" value={form.room_rent_limit} onChange={(e) => update("room_rent_limit", e.target.value)} placeholder='e.g. "1% of SI" or "₹5000/day"' className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
+              </div>
+              <div>
+                <Label className="mb-2 block">Co-pay</Label>
+                <Input data-testid="form-copay" value={form.copay} onChange={(e) => update("copay", e.target.value)} placeholder="e.g. 10% on age >60" className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
+              </div>
+              <div className="md:col-span-2">
+                <Label className="mb-2 block">Waiting period</Label>
+                <Input data-testid="form-waiting" value={form.waiting_period} onChange={(e) => update("waiting_period", e.target.value)} placeholder="e.g. 30 days initial / 2 years pre-existing" className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
+              </div>
+            </>
+          )}
+          {form.category === "Vehicle" && (
+            <div className="md:col-span-2">
+              <Label className="mb-2 block">Vehicle number</Label>
+              <Input data-testid="form-vehicle" value={form.vehicle_number} onChange={(e) => update("vehicle_number", e.target.value)} placeholder="MH-12 AB 1234" className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
+            </div>
+          )}
+          {form.category === "MutualFund" && (
+            <div className="md:col-span-2">
+              <Label className="mb-2 block">Folio number</Label>
+              <Input data-testid="form-folio" value={form.folio_number} onChange={(e) => update("folio_number", e.target.value)} className="h-12 bg-white border-[#E5E1D8] rounded-xl"/>
+            </div>
+          )}
 
           <div className="md:col-span-2">
             <Label className="mb-2 block">What is included / coverage details</Label>

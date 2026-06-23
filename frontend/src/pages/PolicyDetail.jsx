@@ -115,12 +115,35 @@ export default function PolicyDetail() {
             <InfoRow label="Policy number" value={policy.policy_number} />
             <InfoRow label="Nominee" value={policy.nominee} />
             <InfoRow label="Premium" value={`${formatINR(policy.premium_amount)} / ${policy.premium_frequency || "—"}`} />
-            <InfoRow label="Sum assured" value={formatINR(policy.sum_assured)} />
+            <InfoRow label={policy.category === "Medical" ? "Sum insured" : "Sum assured"} value={formatINR(policy.sum_assured)} />
             <InfoRow label="Start date" value={policy.start_date} />
             <InfoRow label="Next payment" value={policy.next_payment_date} />
-            <InfoRow label="Maturity date" value={policy.maturity_date} />
+            {["Medical", "Vehicle"].includes(policy.category) ? (
+              <InfoRow label="Renewal date" value={policy.renewal_date} />
+            ) : (
+              <InfoRow label="Maturity date" value={policy.maturity_date} />
+            )}
             <InfoRow label="Insurer" value={policy.insurer} />
+            {policy.category === "Medical" && (
+              <>
+                <InfoRow label="Room rent limit" value={policy.room_rent_limit} />
+                <InfoRow label="Co-pay" value={policy.copay} />
+                <InfoRow label="Waiting period" value={policy.waiting_period} />
+              </>
+            )}
+            {policy.category === "Vehicle" && <InfoRow label="Vehicle number" value={policy.vehicle_number} />}
+            {policy.category === "MutualFund" && <InfoRow label="Folio number" value={policy.folio_number} />}
           </div>
+          {policy.category === "Medical" && policy.covered_persons && policy.covered_persons.length > 0 && (
+            <div className="mt-5 p-5 rounded-xl bg-[#3E7B52]/10 border border-[#3E7B52]/20" data-testid="covered-persons-block">
+              <div className="text-xs uppercase tracking-wide text-[#3E7B52] font-semibold mb-2">Covered family members ({policy.covered_persons.length})</div>
+              <div className="flex flex-wrap gap-2">
+                {policy.covered_persons.map((p, i) => (
+                  <span key={i} className="px-3 py-1.5 rounded-full bg-white text-[#3E7B52] text-sm font-medium border border-[#3E7B52]/20">{p}</span>
+                ))}
+              </div>
+            </div>
+          )}
           {policy.coverage_details && (
             <div className="mt-6 p-5 rounded-xl bg-[#F4F1E9]">
               <div className="text-xs uppercase tracking-wide text-[#5C5852] mb-2">What is included</div>

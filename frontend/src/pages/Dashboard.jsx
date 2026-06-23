@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatINR, daysLabel, CATEGORIES } from "@/lib/api";
-import { CalendarClock, TrendingUp, Wallet, ShieldCheck, Plus, ArrowRight, AlertCircle } from "lucide-react";
+import { CalendarClock, TrendingUp, Wallet, ShieldCheck, Plus, ArrowRight, AlertCircle, RefreshCw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const categoryLabel = (k) => CATEGORIES.find(c => c.key === k)?.label || k;
@@ -117,6 +117,56 @@ export default function Dashboard() {
             </ul>
           )}
         </div>
+
+        {data.upcoming_renewals && data.upcoming_renewals.length > 0 && (
+          <div className="rounded-2xl border border-[#E5E1D8] bg-white p-6 lg:col-span-2">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-xl font-bold flex items-center gap-2"><RefreshCw size={20} className="text-[#C77B31]"/> Upcoming Renewals (Medical / Vehicle)</h3>
+            </div>
+            <ul className="divide-y divide-[#F0EBE0]" data-testid="upcoming-renewals-list">
+              {data.upcoming_renewals.map(r => (
+                <li key={r.policy_id} className="py-4 flex items-center justify-between gap-4">
+                  <div>
+                    <Link to={`/policies/${r.policy_id}`} className="font-semibold hover:underline">{r.name}</Link>
+                    <div className="text-sm text-[#5C5852]">{r.policy_holder} · {categoryLabel(r.category)}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-[#2D2A26]">{formatINR(r.amount)}</div>
+                    <div className={`text-xs mt-1 ${r.days < 14 ? "text-[#C77B31]" : "text-[#5C5852]"}`}>Renew on {r.date} · {daysLabel(r.days)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {data.medical_cover && data.medical_cover.length > 0 && (
+          <div className="rounded-2xl bg-[#3E7B52] text-white p-6 lg:col-span-2" data-testid="medical-cover-card">
+            <h3 className="text-xl font-bold mb-1 flex items-center gap-2"><Users size={20}/> Family medical cover</h3>
+            <p className="text-sm opacity-90 mb-5">Who is covered, under which mediclaim policy.</p>
+            <div className="space-y-3">
+              {data.medical_cover.map(m => (
+                <div key={m.policy_id} className="rounded-xl bg-white/10 backdrop-blur-sm p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <Link to={`/policies/${m.policy_id}`} className="font-bold text-white hover:underline">{m.name}</Link>
+                      <div className="text-sm opacity-90">{m.insurer || ""}{m.renewal_date ? ` · Renews ${m.renewal_date}` : ""}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-xs opacity-80">Sum insured</div>
+                      <div className="font-bold">{formatINR(m.sum_insured)}</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {(m.covered_persons || []).filter(Boolean).map((p, idx) => (
+                      <span key={idx} className="px-2.5 py-1 rounded-full bg-white text-[#3E7B52] text-xs font-medium">{p}</span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {data.by_category.length > 0 && (
           <div className="rounded-2xl border border-[#E5E1D8] bg-white p-6">
