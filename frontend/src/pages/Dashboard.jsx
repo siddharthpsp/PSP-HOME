@@ -25,10 +25,14 @@ const Stat = ({ icon: Icon, label, value, tone = "primary", testid }) => {
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
+  const [allPolicies, setAllPolicies] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get("/dashboard").then(r => setData(r.data)).finally(() => setLoading(false));
+    Promise.all([
+      api.get("/dashboard").then(r => setData(r.data)),
+      api.get("/policies").then(r => setAllPolicies(r.data)),
+    ]).finally(() => setLoading(false));
   }, []);
 
   if (loading) return <div className="p-10 text-[#5C5852]">Loading dashboard…</div>;
@@ -67,6 +71,70 @@ export default function Dashboard() {
         <Stat testid="stat-paid-ytd" icon={Wallet} label={`Paid in ${new Date().getFullYear()}`} value={formatINR(data.total_paid_ytd || 0)} tone="soft" />
         <Stat testid="stat-upcoming" icon={CalendarClock} label="Upcoming Payments" value={data.upcoming_payments.length} tone="gold" />
       </div>
+
+      {allPolicies.length > 0 && (
+        <div className="rounded-2xl border border-[#E5E1D8] bg-white overflow-hidden mb-12" data-testid="all-policies-overview">
+          <div className="px-6 py-5 border-b border-[#F0EBE0] flex items-center justify-between">
+            <div>
+              <h3 className="text-xl font-bold">All policies — quick view</h3>
+              <p className="text-sm text-[#5C5852]">Premium, cover, expiry & more in one table. Click a row for full details.</p>
+            </div>
+            <Link to="/policies" className="text-sm text-[#4A6741] flex items-center gap-1 hover:underline">Manage <ArrowRight size={14}/></Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-[#F4F1E9] text-left text-xs uppercase tracking-wide text-[#5C5852]">
+                  <th className="p-4">Policy</th>
+                  <th className="p-4">Holder / Covers</th>
+                  <th className="p-4">Premium</th>
+                  <th className="p-4">Sum / Cover</th>
+                  <th className="p-4">Next Payment</th>
+                  <th className="p-4">Expiry / Maturity</th>
+                  <th className="p-4">Insurer</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allPolicies.map(p => {
+                  const isMedVeh = ["Medical", "Vehicle"].includes(p.category);
+                  const expiry = isMedVeh ? p.renewal_date : p.maturity_date;
+                  const expiryLabel = isMedVeh ? "Renews" : "Matures";
+                  const covers = p.category === "Medical" && p.covered_persons && p.covered_persons.length > 0
+                    ? p.covered_persons.join(", ")
+                    : p.policy_holder;
+                  return (
+                    <tr key={p.id} className="border-t border-[#F0EBE0] hover:bg-[#FAF7F0] cursor-pointer" data-testid={`overview-row-${p.id}`} onClick={() => window.location.assign(`/policies/${p.id}`)}>
+                      <td className="p-4">
+                        <div className="font-semibold text-[#2D2A26]">{p.name}</div>
+                        <div className="text-xs text-[#5C5852] mt-0.5">
+                          <span className="px-2 py-0.5 rounded-full bg-[#F4F1E9]">{categoryLabel(p.category)}</span>
+                          {p.policy_number ? <span className="ml-2">#{p.policy_number}</span> : null}
+                        </div>
+                      </td>
+                      <td className="p-4 max-w-[220px]">
+                        <div className="truncate" title={covers}>{covers}</div>
+                        {p.category === "Medical" && p.covered_persons?.length > 0 && (
+                          <div className="text-xs text-[#5C5852] mt-0.5">{p.covered_persons.length} covered</div>
+                        )}
+                      </td>
+                      <td className="p-4 whitespace-nowrap">
+                        <div className="font-semibold">{formatINR(p.premium_amount)}</div>
+                        <div className="text-xs text-[#5C5852]">{p.premium_frequency || "—"}</div>
+                      </td>
+                      <td className="p-4 whitespace-nowrap font-semibold text-[#4A6741]">{formatINR(p.sum_assured)}</td>
+                      <td className="p-4 whitespace-nowrap">{p.next_payment_date || <span className="text-[#A09B92]">—</span>}</td>
+                      <td className="p-4 whitespace-nowrap">
+                        {expiry ? <><div>{expiry}</div><div className="text-xs text-[#5C5852]">{expiryLabel}</div></> : <span className="text-[#A09B92]">—</span>}
+                      </td>
+                      <td className="p-4 whitespace-nowrap text-[#5C5852]">{p.insurer || "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="rounded-2xl border border-[#E5E1D8] bg-white p-6">
