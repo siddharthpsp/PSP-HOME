@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional
 from datetime import datetime, timezone, date
+from dateutil.relativedelta import relativedelta
 from pypdf import PdfReader
 
 ROOT_DIR = Path(__file__).parent
@@ -116,7 +117,49 @@ class Document(BaseModel):
     is_deleted: bool = False
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
+class PaymentCreate(BaseModel):
+    amount: Optional[float] = None  # if None, uses policy.premium_amount
+    paid_on: Optional[str] = None   # ISO date; defaults to today
+    paid_by: Optional[str] = ""
+    method: Optional[str] = ""      # UPI, Bank Transfer, Cash, Cheque, Auto-Debit, Card…
+    reference: Optional[str] = ""
+    notes: Optional[str] = ""
+    advance_next_due: bool = True
+
+class Payment(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    policy_id: str
+    policy_name: str = ""
+    policy_holder: str = ""
+    category: str = ""
+    amount: float = 0.0
+    paid_on: str = ""
+    paid_by: str = ""
+    method: str = ""
+    reference: str = ""
+    notes: str = ""
+    previous_due: Optional[str] = None
+    new_due: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
 # ---- helpers ----
+FREQ_DELTA = {
+    "Monthly": relativedelta(months=1),
+    "Quarterly": relativedelta(months=3),
+    "Half-Yearly": relativedelta(months=6),
+    "Yearly": relativedelta(years=1),
+}
+
+def advance_date(iso_date: Optional[str], frequency: Optional[str]) -> Optional[str]:
+    delta = FREQ_DELTA.get(frequency or "")
+    if not iso_date or not delta:
+        return iso_date
+    try:
+        d = datetime.fromisoformat(iso_date).date()
+        return (d + delta).isoformat()
+    except Exception:
+        return iso_date
+
 def clean(doc: dict) -> dict:
     if doc is None:
         return None
@@ -344,6 +387,67 @@ async def delete_document(document_id: str, _=Depends(require_auth)):
     await db.documents.update_one({"id": document_id}, {"$set": {"is_deleted": True}})
     return {"ok": True}
 
+# ----- payments / ledger -----
+@api_router.get("/policies/{policy_id}/payments", response_model=List[Payment])
+async def list_policy_payments(policy_id: str, _=Depends(require_auth)):
+    cursor = db.payments.find({"policy_id": policy_id}).sort("paid_on", -1)
+    return [clean(d) async for d in cursor]
+
+@api_router.post("/policies/{policy_id}/payments", response_model=Payment)
+async def add_payment(policy_id: str, payload: PaymentCreate, _=Depends(require_auth)):
+    policy = await db.policies.find_one({"id": policy_id})
+    if not policy:
+        raise HTTPException(404, "Policy not found")
+
+    amount = payload.amount if payload.amount is not None else (policy.get("premium_amount") or 0.0)
+    paid_on = payload.paid_on or date.today().isoformat()
+    previous_due = policy.get("next_payment_date")
+    new_due = previous_due
+    if payload.advance_next_due:
+        # Advance from the existing due date if set, else from paid_on.
+        base = previous_due or paid_on
+        new_due = advance_date(base, policy.get("premium_frequency"))
+        if new_due != previous_due:
+            await db.policies.update_one(
+                {"id": policy_id},
+                {"$set": {"next_payment_date": new_due, "updated_at": datetime.now(timezone.utc).isoformat()}},
+            )
+
+    payment = Payment(
+        policy_id=policy_id,
+        policy_name=policy.get("name", ""),
+        policy_holder=policy.get("policy_holder", ""),
+        category=policy.get("category", ""),
+        amount=float(amount or 0),
+        paid_on=paid_on,
+        paid_by=payload.paid_by or "",
+        method=payload.method or "",
+        reference=payload.reference or "",
+        notes=payload.notes or "",
+        previous_due=previous_due,
+        new_due=new_due,
+    )
+    await db.payments.insert_one(payment.model_dump())
+    return payment
+
+@api_router.delete("/payments/{payment_id}")
+async def delete_payment(payment_id: str, _=Depends(require_auth)):
+    res = await db.payments.delete_one({"id": payment_id})
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Payment not found")
+    return {"ok": True}
+
+@api_router.get("/ledger", response_model=List[Payment])
+async def ledger(member: Optional[str] = None, category: Optional[str] = None,
+                 limit: int = 200, _=Depends(require_auth)):
+    q = {}
+    if member:
+        q["policy_holder"] = member
+    if category:
+        q["category"] = category
+    cursor = db.payments.find(q).sort("paid_on", -1).limit(limit)
+    return [clean(d) async for d in cursor]
+
 # ----- dashboard / reminders -----
 def days_until(iso_date: Optional[str]) -> Optional[int]:
     if not iso_date:
@@ -396,10 +500,18 @@ async def dashboard(_=Depends(require_auth)):
         m = p["policy_holder"] or "—"
         by_member[m] = by_member.get(m, 0) + 1
 
+    # YTD paid total from payments ledger
+    year_prefix = str(date.today().year)
+    ytd_cursor = db.payments.find({"paid_on": {"$gte": f"{year_prefix}-01-01", "$lte": f"{year_prefix}-12-31"}})
+    total_paid_ytd = 0.0
+    async for pay in ytd_cursor:
+        total_paid_ytd += float(pay.get("amount") or 0)
+
     return {
         "total_policies": len(policies),
         "total_sum_assured": total_sum_assured,
         "total_annual_premium": total_annual_premium,
+        "total_paid_ytd": total_paid_ytd,
         "upcoming_payments": upcoming_payments[:10],
         "upcoming_maturities": upcoming_maturities[:10],
         "by_category": [{"category": k, "count": v} for k, v in by_category.items()],

@@ -64,7 +64,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 stagger mb-12">
         <Stat testid="stat-policies" icon={ShieldCheck} label="Total Policies" value={data.total_policies} tone="primary" />
         <Stat testid="stat-sum-assured" icon={TrendingUp} label="Total Sum Assured" value={formatINR(data.total_sum_assured)} tone="soft" />
-        <Stat testid="stat-annual-premium" icon={Wallet} label="Annual Premium" value={formatINR(data.total_annual_premium)} tone="soft" />
+        <Stat testid="stat-paid-ytd" icon={Wallet} label={`Paid in ${new Date().getFullYear()}`} value={formatINR(data.total_paid_ytd || 0)} tone="soft" />
         <Stat testid="stat-upcoming" icon={CalendarClock} label="Upcoming Payments" value={data.upcoming_payments.length} tone="gold" />
       </div>
 

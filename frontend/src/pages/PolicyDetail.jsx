@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, API, getToken, formatINR, CATEGORIES } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Edit3, FileUp, FileText, Sparkles, Download, Trash2, Loader2 } from "lucide-react";
+import { ArrowLeft, Edit3, FileUp, FileText, Sparkles, Download, Trash2, Loader2, CheckCircle2, Receipt, Calendar } from "lucide-react";
 import { toast } from "sonner";
+import MarkAsPaidDialog from "@/components/app/MarkAsPaidDialog";
 
 const categoryLabel = (k) => CATEGORIES.find(c => c.key === k)?.label || k;
 
@@ -18,17 +19,21 @@ export default function PolicyDetail() {
   const { id } = useParams();
   const [policy, setPolicy] = useState(null);
   const [docs, setDocs] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [kind, setKind] = useState("policy_copy");
+  const [payOpen, setPayOpen] = useState(false);
   const fileRef = useRef();
 
   const load = async () => {
-    const [p, d] = await Promise.all([
+    const [p, d, pay] = await Promise.all([
       api.get(`/policies/${id}`),
       api.get(`/policies/${id}/documents`),
+      api.get(`/policies/${id}/payments`),
     ]);
     setPolicy(p.data);
     setDocs(d.data);
+    setPayments(pay.data);
   };
 
   useEffect(() => { load(); }, [id]);
@@ -83,6 +88,12 @@ export default function PolicyDetail() {
         <Link to={`/policies/${id}/edit`} data-testid="edit-policy-btn">
           <Button variant="outline" className="rounded-xl border-[#4A6741] text-[#4A6741] hover:bg-[#4A6741]/10 h-11"><Edit3 size={16} className="mr-2"/> Edit</Button>
         </Link>
+      </div>
+
+      <div className="flex flex-wrap gap-3 mb-8">
+        <Button data-testid="mark-paid-btn" onClick={() => setPayOpen(true)} className="h-11 rounded-xl bg-[#3E7B52] hover:bg-[#356A47] text-white">
+          <CheckCircle2 size={18} className="mr-2"/> Mark premium as paid
+        </Button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
@@ -179,6 +190,54 @@ export default function PolicyDetail() {
           </div>
         )}
       </div>
+
+      <div className="mt-12">
+        <div className="flex items-center justify-between mb-5">
+          <h3 className="text-2xl font-bold flex items-center gap-2"><Receipt size={22} className="text-[#4A6741]"/> Payment history</h3>
+          <Button data-testid="mark-paid-btn-bottom" onClick={() => setPayOpen(true)} variant="outline" className="rounded-xl border-[#3E7B52] text-[#3E7B52] hover:bg-[#3E7B52]/10">
+            <CheckCircle2 size={16} className="mr-2"/> Record payment
+          </Button>
+        </div>
+        {payments.length === 0 ? (
+          <div data-testid="payments-empty" className="rounded-2xl border border-dashed border-[#E5E1D8] bg-white p-8 text-center">
+            <p className="text-[#5C5852]">No payments recorded yet. Use &quot;Mark premium as paid&quot; when you pay a premium.</p>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-[#E5E1D8] bg-white overflow-hidden" data-testid="payments-list">
+            <table className="w-full">
+              <thead>
+                <tr className="bg-[#F4F1E9] text-left text-xs uppercase tracking-wide text-[#5C5852]">
+                  <th className="p-4">Date</th>
+                  <th className="p-4">Paid by</th>
+                  <th className="p-4">Method</th>
+                  <th className="p-4">Reference</th>
+                  <th className="p-4 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payments.map(p => (
+                  <tr key={p.id} className="border-t border-[#F0EBE0] text-base" data-testid={`payment-row-${p.id}`}>
+                    <td className="p-4 whitespace-nowrap"><div className="flex items-center gap-2"><Calendar size={14} className="text-[#5C5852]"/>{p.paid_on}</div></td>
+                    <td className="p-4">{p.paid_by || "—"}</td>
+                    <td className="p-4">{p.method || "—"}</td>
+                    <td className="p-4 text-[#5C5852]">{p.reference || "—"}</td>
+                    <td className="p-4 text-right font-bold">{formatINR(p.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {policy && (
+        <MarkAsPaidDialog
+          open={payOpen}
+          onOpenChange={setPayOpen}
+          policy={policy}
+          onSaved={load}
+        />
+      )}
     </div>
   );
 }
