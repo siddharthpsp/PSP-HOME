@@ -5,6 +5,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import io
 import uuid
+import tempfile
 import logging
 import requests
 from pathlib import Path
@@ -139,7 +140,7 @@ def extract_pdf_text(data: bytes, max_chars: int = 12000) -> str:
 
 async def summarize_with_claude(text: str, kind: str) -> str:
     if not text.strip():
-        return "Could not extract text from PDF (might be a scanned image). Please add details manually."
+        return ""
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
         system = (
@@ -147,30 +148,81 @@ async def summarize_with_claude(text: str, kind: str) -> str:
             "Summarize the uploaded document in clear, simple bullet points the whole family can understand. "
             "Be concise. Use INR (₹) where amounts appear."
         )
-        if kind == "receipt":
-            prompt = (
-                "This is a PAYMENT RECEIPT. Extract and present:\n"
-                "- Amount paid (₹)\n- Payment date\n- Policy / Reference number\n- Mode of payment\n- Next due date (if mentioned)\n- Any other key info.\n\n"
-                f"Document text:\n{text}"
-            )
-        else:
-            prompt = (
-                "This is an INSURANCE / INVESTMENT POLICY DOCUMENT. Extract and present:\n"
-                "- Policy / Plan name and number\n- Policyholder & nominee\n- Sum assured / Coverage amount (₹)\n"
-                "- Premium amount & frequency\n- Start date & maturity date\n- What is INCLUDED (key benefits & covers)\n"
-                "- What is EXCLUDED (if mentioned)\n- Key conditions / waiting periods.\n\n"
-                f"Document text:\n{text}"
-            )
         chat = LlmChat(
             api_key=EMERGENT_KEY,
             session_id=f"doc-{uuid.uuid4()}",
             system_message=system,
         ).with_model("anthropic", "claude-sonnet-4-5-20250929")
-        resp = await chat.send_message(UserMessage(text=prompt))
+        resp = await chat.send_message(UserMessage(text=_build_prompt(kind, text)))
         return str(resp).strip()
     except Exception as e:
         logger.exception("Claude summary failed")
         return f"AI summary unavailable: {e}"
+
+
+def _build_prompt(kind: str, text_block: str = "") -> str:
+    if kind == "receipt":
+        base = (
+            "This is a PAYMENT RECEIPT. Extract and present:\n"
+            "- Amount paid (₹)\n- Payment date\n- Policy / Reference number\n- Mode of payment\n- Next due date (if mentioned)\n- Any other key info."
+        )
+    else:
+        base = (
+            "This is an INSURANCE / INVESTMENT POLICY DOCUMENT. Extract and present:\n"
+            "- Policy / Plan name and number\n- Policyholder & nominee\n- Sum assured / Coverage amount (₹)\n"
+            "- Premium amount & frequency\n- Start date & maturity date\n- What is INCLUDED (key benefits & covers)\n"
+            "- What is EXCLUDED (if mentioned)\n- Key conditions / waiting periods."
+        )
+    if text_block:
+        return base + "\n\nDocument text:\n" + text_block
+    return base
+
+
+async def summarize_with_gemini_ocr(pdf_bytes: bytes, kind: str) -> str:
+    """OCR fallback for scanned PDFs — Gemini natively reads image-based PDFs."""
+    tmp_path = None
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContentWithMimeType
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+            tf.write(pdf_bytes)
+            tmp_path = tf.name
+        system = (
+            "You are an insurance & finance assistant for an Indian family. "
+            "The attached PDF may be a SCANNED IMAGE — read it carefully (OCR). "
+            "Summarize in clear, simple bullet points the whole family can understand. "
+            "Be concise. Use INR (₹) where amounts appear."
+        )
+        prompt = _build_prompt(kind) + "\n\n(The document is attached as a scanned PDF — read it visually.)"
+        chat = LlmChat(
+            api_key=EMERGENT_KEY,
+            session_id=f"doc-ocr-{uuid.uuid4()}",
+            system_message=system,
+        ).with_model("gemini", "gemini-3-flash-preview")
+        pdf_attachment = FileContentWithMimeType(file_path=tmp_path, mime_type="application/pdf")
+        resp = await chat.send_message(UserMessage(text=prompt, file_contents=[pdf_attachment]))
+        summary = str(resp).strip()
+        if summary:
+            return "📷 OCR (scanned PDF):\n\n" + summary
+        return ""
+    except Exception as e:
+        logger.exception("Gemini OCR summary failed")
+        return f"AI summary unavailable (OCR error): {e}"
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+
+
+async def summarize_pdf(pdf_bytes: bytes, kind: str) -> str:
+    """Try text-based summary (Claude). If PDF has too little extractable text, fall back to Gemini OCR."""
+    text = extract_pdf_text(pdf_bytes)
+    # Heuristic: under ~80 chars of extractable text usually means a scanned / image-only PDF.
+    if len(text.strip()) < 80:
+        logger.info("Low-text PDF detected (chars=%d) — using Gemini OCR fallback", len(text.strip()))
+        return await summarize_with_gemini_ocr(pdf_bytes, kind)
+    return await summarize_with_claude(text, kind)
 
 # ---- routes ----
 @api_router.get("/")
@@ -257,11 +309,10 @@ async def upload_document(
         logger.exception("storage upload failed")
         raise HTTPException(500, f"Storage upload failed: {e}")
 
-    # AI summary (PDFs only)
+    # AI summary (PDFs only) — auto-OCR fallback for scanned PDFs via Gemini
     summary = ""
     if ext == "pdf":
-        text = extract_pdf_text(data)
-        summary = await summarize_with_claude(text, kind)
+        summary = await summarize_pdf(data, kind)
 
     document = Document(
         id=file_id,
