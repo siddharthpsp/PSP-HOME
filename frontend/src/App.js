@@ -12,6 +12,7 @@ import PolicyDetail from "@/pages/PolicyDetail";
 import Ledger from "@/pages/Ledger";
 import Wallet from "@/pages/Wallet";
 import Settings from "@/pages/Settings";
+import Hub from "@/pages/Hub";
 
 function Protected({ children }) {
   const [state, setState] = useState({ loading: true, ok: false });
@@ -36,6 +37,7 @@ function App() {
         <Toaster position="top-right" richColors />
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/hub" element={<Protected><Hub /></Protected>} />
           <Route path="/" element={<Protected><Dashboard /></Protected>} />
           <Route path="/policies" element={<Protected><Policies /></Protected>} />
           <Route path="/ledger" element={<Protected><Ledger /></Protected>} />
