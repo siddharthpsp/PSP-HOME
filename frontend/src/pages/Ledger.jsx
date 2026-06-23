@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, formatINR } from "@/lib/api";
-import { Receipt, ArrowUpRight, Filter, X } from "lucide-react";
+import { api, formatINR, downloadCsv } from "@/lib/api";
+import { Receipt, ArrowUpRight, Filter, X, Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -40,10 +41,19 @@ export default function Ledger() {
           <h1 className="text-3xl sm:text-4xl font-bold">Payment history</h1>
           <p className="text-[#5C5852] mt-2">Every premium paid by the family, in one place.</p>
         </div>
-        <div className="rounded-2xl bg-[#4A6741] text-white px-6 py-4">
-          <div className="text-xs opacity-80">Showing total</div>
-          <div className="text-2xl font-bold font-[Manrope]" data-testid="ledger-total">{formatINR(total)}</div>
-          <div className="text-xs opacity-80">{filtered.length} payments</div>
+        <div className="rounded-2xl bg-[#4A6741] text-white px-6 py-4 flex items-center gap-6">
+          <div>
+            <div className="text-xs opacity-80">Showing total</div>
+            <div className="text-2xl font-bold font-[Manrope]" data-testid="ledger-total">{formatINR(total)}</div>
+            <div className="text-xs opacity-80">{filtered.length} payments</div>
+          </div>
+          <Button
+            data-testid="export-ledger-csv"
+            onClick={() => downloadCsv("/export/ledger.csv", "famsure_ledger.csv")}
+            className="h-10 rounded-xl bg-white/15 hover:bg-white/25 text-white"
+          >
+            <Download size={16} className="mr-2"/> CSV
+          </Button>
         </div>
       </div>
 

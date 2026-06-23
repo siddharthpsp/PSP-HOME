@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, formatINR, CATEGORIES, daysLabel } from "@/lib/api";
+import { api, formatINR, CATEGORIES, daysLabel, downloadCsv } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Search, ShieldCheck } from "lucide-react";
+import { Plus, Search, ShieldCheck, Download, Printer } from "lucide-react";
 
 const categoryLabel = (k) => CATEGORIES.find(c => c.key === k)?.label || k;
 
@@ -47,6 +47,22 @@ export default function Policies() {
         <Link to="/policies/new" data-testid="policies-add-btn">
           <Button className="h-11 rounded-xl bg-[#4A6741] hover:bg-[#3B5234] text-white px-5">
             <Plus size={18} className="mr-2" /> Add Policy
+          </Button>
+        </Link>
+      </div>
+
+      <div className="flex flex-wrap gap-3 mb-6">
+        <Button
+          data-testid="export-policies-csv"
+          variant="outline"
+          onClick={() => downloadCsv("/export/policies.csv", "famsure_policies.csv")}
+          className="rounded-xl border-[#E5E1D8] hover:bg-[#F4F1E9]"
+        >
+          <Download size={16} className="mr-2"/> Export CSV
+        </Button>
+        <Link to="/wallet" data-testid="open-wallet-link">
+          <Button variant="outline" className="rounded-xl border-[#E5E1D8] hover:bg-[#F4F1E9]">
+            <Printer size={16} className="mr-2"/> Printable family wallet
           </Button>
         </Link>
       </div>

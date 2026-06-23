@@ -10,6 +10,7 @@ import Policies from "@/pages/Policies";
 import PolicyForm from "@/pages/PolicyForm";
 import PolicyDetail from "@/pages/PolicyDetail";
 import Ledger from "@/pages/Ledger";
+import Wallet from "@/pages/Wallet";
 
 function Protected({ children }) {
   const [state, setState] = useState({ loading: true, ok: false });
@@ -37,6 +38,7 @@ function App() {
           <Route path="/" element={<Protected><Dashboard /></Protected>} />
           <Route path="/policies" element={<Protected><Policies /></Protected>} />
           <Route path="/ledger" element={<Protected><Ledger /></Protected>} />
+          <Route path="/wallet" element={<Protected><Wallet /></Protected>} />
           <Route path="/policies/new" element={<Protected><PolicyForm /></Protected>} />
           <Route path="/policies/:id" element={<Protected><PolicyDetail /></Protected>} />
           <Route path="/policies/:id/edit" element={<Protected><PolicyForm /></Protected>} />

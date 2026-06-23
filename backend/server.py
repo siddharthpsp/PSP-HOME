@@ -114,6 +114,7 @@ class Document(BaseModel):
     content_type: str
     size: int
     ai_summary: Optional[str] = ""
+    extracted_fields: Optional[dict] = None
     is_deleted: bool = False
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -267,6 +268,60 @@ async def summarize_pdf(pdf_bytes: bytes, kind: str) -> str:
         return await summarize_with_gemini_ocr(pdf_bytes, kind)
     return await summarize_with_claude(text, kind)
 
+
+async def extract_policy_fields(summary_text: str, kind: str) -> dict:
+    """Use Claude to convert a free-form AI summary into structured JSON fields."""
+    if not summary_text.strip() or "AI summary unavailable" in summary_text:
+        return {}
+    if kind == "receipt":
+        return {}  # receipts don't pre-fill policy fields
+    try:
+        import json
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        system = (
+            "You convert insurance/investment policy summaries into STRICT JSON. "
+            "Only output valid JSON. No prose, no markdown fences."
+        )
+        prompt = (
+            "From the summary below, extract these fields. Return strict JSON with EXACTLY these keys "
+            "(use null if a field is not present):\n"
+            "{\n"
+            '  "name": str (plan name),\n'
+            '  "policy_number": str,\n'
+            '  "insurer": str,\n'
+            '  "policy_holder": str,\n'
+            '  "nominee": str,\n'
+            '  "premium_amount": number (INR, just the number),\n'
+            '  "premium_frequency": one of ["Monthly","Quarterly","Half-Yearly","Yearly","One-Time"],\n'
+            '  "sum_assured": number (INR),\n'
+            '  "start_date": str (YYYY-MM-DD),\n'
+            '  "maturity_date": str (YYYY-MM-DD),\n'
+            '  "coverage_details": str (concise bullet list of what is included)\n'
+            "}\n\n"
+            f"Summary:\n{summary_text}"
+        )
+        chat = LlmChat(
+            api_key=EMERGENT_KEY,
+            session_id=f"extract-{uuid.uuid4()}",
+            system_message=system,
+        ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+        resp = await chat.send_message(UserMessage(text=prompt))
+        raw = str(resp).strip()
+        # Strip code fences if present
+        if raw.startswith("```"):
+            raw = raw.strip("`")
+            if raw.lower().startswith("json"):
+                raw = raw[4:]
+        start, end = raw.find("{"), raw.rfind("}")
+        if start == -1 or end == -1:
+            return {}
+        data = json.loads(raw[start:end + 1])
+        # Clean nulls / blanks
+        return {k: v for k, v in data.items() if v not in (None, "", "null")}
+    except Exception as e:
+        logger.warning(f"extract_policy_fields failed: {e}")
+        return {}
+
 # ---- routes ----
 @api_router.get("/")
 async def root():
@@ -354,8 +409,10 @@ async def upload_document(
 
     # AI summary (PDFs only) — auto-OCR fallback for scanned PDFs via Gemini
     summary = ""
+    extracted = {}
     if ext == "pdf":
         summary = await summarize_pdf(data, kind)
+        extracted = await extract_policy_fields(summary, kind)
 
     document = Document(
         id=file_id,
@@ -366,6 +423,7 @@ async def upload_document(
         content_type=content_type,
         size=result.get("size", len(data)),
         ai_summary=summary,
+        extracted_fields=extracted or None,
     )
     await db.documents.insert_one(document.model_dump())
     return document
@@ -386,6 +444,56 @@ async def download_document(document_id: str, _=Depends(require_auth)):
 async def delete_document(document_id: str, _=Depends(require_auth)):
     await db.documents.update_one({"id": document_id}, {"$set": {"is_deleted": True}})
     return {"ok": True}
+
+class ApplyFieldsRequest(BaseModel):
+    fields: dict
+
+@api_router.post("/policies/{policy_id}/apply-extracted", response_model=Policy)
+async def apply_extracted(policy_id: str, payload: ApplyFieldsRequest, _=Depends(require_auth)):
+    existing = await db.policies.find_one({"id": policy_id})
+    if not existing:
+        raise HTTPException(404, "Policy not found")
+    allowed = {"name", "policy_number", "insurer", "policy_holder", "nominee",
+               "premium_amount", "premium_frequency", "sum_assured",
+               "start_date", "maturity_date", "coverage_details"}
+    update = {k: v for k, v in (payload.fields or {}).items() if k in allowed and v not in (None, "")}
+    if not update:
+        raise HTTPException(400, "No applicable fields")
+    update["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await db.policies.update_one({"id": policy_id}, {"$set": update})
+    doc = await db.policies.find_one({"id": policy_id})
+    return clean(doc)
+
+# ----- exports -----
+import csv
+from io import StringIO
+
+def _csv_response(rows: list, headers: list, filename: str):
+    buf = StringIO()
+    w = csv.writer(buf)
+    w.writerow(headers)
+    for r in rows:
+        w.writerow([r.get(h, "") for h in headers])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+@api_router.get("/export/policies.csv")
+async def export_policies_csv(_=Depends(require_auth)):
+    policies = [clean(d) async for d in db.policies.find({})]
+    headers = ["category", "name", "policy_holder", "policy_number", "insurer",
+               "premium_amount", "premium_frequency", "sum_assured",
+               "start_date", "next_payment_date", "maturity_date", "nominee", "coverage_details", "notes"]
+    return _csv_response(policies, headers, "famsure_policies.csv")
+
+@api_router.get("/export/ledger.csv")
+async def export_ledger_csv(_=Depends(require_auth)):
+    payments = [clean(d) async for d in db.payments.find({}).sort("paid_on", -1)]
+    headers = ["paid_on", "policy_name", "policy_holder", "category", "amount",
+               "method", "paid_by", "reference", "previous_due", "new_due", "notes"]
+    return _csv_response(payments, headers, "famsure_ledger.csv")
 
 # ----- payments / ledger -----
 @api_router.get("/policies/{policy_id}/payments", response_model=List[Payment])

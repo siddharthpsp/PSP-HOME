@@ -69,6 +69,18 @@ export default function PolicyDetail() {
     load();
   };
 
+  const handleApplyExtracted = async (doc) => {
+    if (!doc.extracted_fields) return;
+    if (!window.confirm("Apply AI-extracted fields to this policy? Existing values will be overwritten where the AI found a value.")) return;
+    try {
+      await api.post(`/policies/${id}/apply-extracted`, { fields: doc.extracted_fields });
+      toast.success("Policy fields updated from document");
+      load();
+    } catch {
+      toast.error("Could not apply fields");
+    }
+  };
+
   const downloadUrl = (docId) => `${API}/documents/${docId}/file?auth=${encodeURIComponent(getToken())}`;
 
   if (!policy) return <div className="p-10 text-[#5C5852]">Loading…</div>;
@@ -181,7 +193,19 @@ export default function PolicyDetail() {
                 </div>
                 {d.ai_summary && (
                   <div className="mt-3 rounded-xl bg-[#FAF3E2] border border-[#E8B059]/40 p-5">
-                    <div className="flex items-center gap-2 text-[#8C5A1E] text-sm font-semibold mb-2"><Sparkles size={16}/> AI Summary</div>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2 text-[#8C5A1E] text-sm font-semibold"><Sparkles size={16}/> AI Summary</div>
+                      {d.extracted_fields && Object.keys(d.extracted_fields).length > 0 && (
+                        <Button
+                          data-testid={`apply-extracted-${d.id}`}
+                          size="sm"
+                          onClick={() => handleApplyExtracted(d)}
+                          className="h-8 rounded-lg bg-[#4A6741] hover:bg-[#3B5234] text-white"
+                        >
+                          <Sparkles size={14} className="mr-1.5"/> Apply to policy ({Object.keys(d.extracted_fields).length})
+                        </Button>
+                      )}
+                    </div>
                     <pre className="whitespace-pre-wrap font-[IBM_Plex_Sans] text-[#2D2A26] text-sm leading-relaxed">{d.ai_summary}</pre>
                   </div>
                 )}

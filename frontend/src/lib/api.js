@@ -52,6 +52,14 @@ export const formatINR = (n) => {
   return "₹" + Number(n).toLocaleString("en-IN");
 };
 
+export const downloadCsv = async (path, filename) => {
+  const r = await api.get(path, { responseType: "blob" });
+  const url = URL.createObjectURL(r.data);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 100);
+};
+
 export const daysLabel = (d) => {
   if (d === undefined || d === null) return "—";
   if (d < 0) return `Overdue by ${Math.abs(d)} days`;
