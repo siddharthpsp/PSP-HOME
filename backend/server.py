@@ -788,8 +788,12 @@ async def dashboard(_=Depends(verify_token)):
 
 @api_router.get("/family")
 async def family_members(_=Depends(verify_token)):
-    names = await db.policies.distinct("policy_holder")
-    return {"members": [n for n in names if n]}
+    holders = await db.policies.distinct("policy_holder")
+    members = set([n for n in holders if n])
+    async for p in db.policies.find({"category": "Medical"}):
+        for n in (p.get("covered_persons") or []):
+            if n: members.add(n)
+    return {"members": sorted(members)}
 
 # include router
 app.include_router(api_router)
