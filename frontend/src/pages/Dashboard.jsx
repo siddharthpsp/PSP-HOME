@@ -236,6 +236,23 @@ export default function Dashboard() {
           </div>
         )}
 
+        {data.medical_cover && data.by_member.length > 0 && (() => {
+          const covered = new Set();
+          (data.medical_cover || []).forEach(m => (m.covered_persons || []).forEach(p => p && covered.add(p.trim().toLowerCase())));
+          const gaps = data.by_member.map(m => m.member).filter(m => m && !covered.has(m.trim().toLowerCase()));
+          if (gaps.length === 0) return null;
+          return (
+            <div className="rounded-2xl bg-[#FDECE0] border border-[#C77B31]/40 p-6 lg:col-span-2" data-testid="cover-gap-alert">
+              <h3 className="text-lg font-bold flex items-center gap-2 text-[#8C4A1E]"><AlertCircle size={20}/> Cover gap detected</h3>
+              <p className="text-sm text-[#8C4A1E] mt-1 mb-3">These family members are not listed in any mediclaim policy:</p>
+              <div className="flex flex-wrap gap-2">
+                {gaps.map(g => <span key={g} className="px-3 py-1.5 rounded-full bg-white text-[#8C4A1E] text-sm font-medium border border-[#C77B31]/30">{g}</span>)}
+              </div>
+              <Link to="/policies/new" className="inline-block mt-4 text-sm text-[#8C4A1E] underline hover:no-underline">Add a mediclaim policy →</Link>
+            </div>
+          );
+        })()}
+
         {data.by_category.length > 0 && (
           <div className="rounded-2xl border border-[#E5E1D8] bg-white p-6">
             <h3 className="text-xl font-bold mb-5">By Category</h3>
