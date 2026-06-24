@@ -30,6 +30,18 @@ function Protected({ children }) {
   return <Layout>{children}</Layout>;
 }
 
+function HubProtected({ children }) {
+  const [state, setState] = useState({ loading: true, ok: false });
+  const location = useLocation();
+  useEffect(() => {
+    if (!getToken()) { setState({ loading: false, ok: false }); return; }
+    checkAuth().then(ok => setState({ loading: false, ok }));
+  }, [location.pathname]);
+  if (state.loading) return <div className="p-10 text-[#5C5852]">Loading…</div>;
+  if (!state.ok) return <Navigate to="/login" replace state={{ from: location }} />;
+  return children;
+}
+
 function App() {
   return (
     <div className="App">
@@ -37,8 +49,8 @@ function App() {
         <Toaster position="top-right" richColors />
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/hub" element={<Protected><Hub /></Protected>} />
-          <Route path="/" element={<Protected><Hub /></Protected>} />
+          <Route path="/hub" element={<HubProtected><Hub /></HubProtected>} />
+          <Route path="/" element={<HubProtected><Hub /></HubProtected>} />
           <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
           <Route path="/policies" element={<Protected><Policies /></Protected>} />
           <Route path="/ledger" element={<Protected><Ledger /></Protected>} />

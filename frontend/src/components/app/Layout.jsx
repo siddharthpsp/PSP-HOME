@@ -3,7 +3,8 @@ import { LayoutDashboard, FileText, LogOut, Plus, ShieldCheck, Receipt, Settings
 import { clearToken } from "@/lib/api";
 
 const navItems = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, testid: "nav-dashboard" },
+  { to: "/hub", label: "← All modules", icon: LayoutDashboard, testid: "nav-hub" },
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, testid: "nav-dashboard" },
   { to: "/policies", label: "Policies", icon: FileText, testid: "nav-policies" },
   { to: "/ledger", label: "Payments", icon: Receipt, testid: "nav-ledger" },
   { to: "/settings", label: "Settings", icon: SettingsIcon, testid: "nav-settings" },
