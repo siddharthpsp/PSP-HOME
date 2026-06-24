@@ -38,13 +38,13 @@ export default function Login() {
         <div className="relative h-full flex flex-col justify-end p-12 text-white">
           <div className="max-w-md">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/15 border border-white/20 backdrop-blur-sm text-sm mb-6">
-              <ShieldCheck size={16} /> One place for the whole family
+              <ShieldCheck size={16} /> One app for the whole family
             </div>
             <h1 className="text-4xl lg:text-5xl font-bold leading-tight mb-4">
-              Every policy, premium & receipt — under one roof.
+              One app for everything your family manages.
             </h1>
             <p className="text-lg opacity-90">
-              Track LIC, health & life insurance, FDs and SIPs. Never miss a payment, and let AI summarise your documents for you.
+              Insurance, home, vehicles, documents — all in one place for the whole family.
             </p>
           </div>
         </div>
