@@ -88,7 +88,7 @@ export default function Dashboard() {
               </div>
               <div className="flex gap-4 text-right">
                 <div><div className="text-xs uppercase text-[#5C5852]">Yearly Premium</div><div className="font-bold text-base" style={{ color: accent }}>{formatINR(totalPrem)}</div></div>
-                <div><div className="text-xs uppercase text-[#5C5852]">Total Sum</div><div className="font-bold text-base" style={{ color: accent }}>{formatINR(totalSum)}</div></div>
+                {title.includes("Life") && <div><div className="text-xs uppercase text-[#5C5852]">Total Sum</div><div className="font-bold text-base" style={{ color: accent }}>{formatINR(totalSum)}</div></div>}
               </div>
             </div>
             {list.length === 0 ? (
