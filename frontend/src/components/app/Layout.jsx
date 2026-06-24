@@ -3,7 +3,7 @@ import { LayoutDashboard, FileText, LogOut, Plus, ShieldCheck, Receipt, Settings
 import { clearToken } from "@/lib/api";
 
 const navItems = [
-  { to: "/hub", label: "← All modules", icon: LayoutDashboard, testid: "nav-hub" },
+  { to: "/hub", label: "← House of PSP", icon: LayoutDashboard, testid: "nav-hub" },
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, testid: "nav-dashboard" },
   { to: "/policies", label: "Policies", icon: FileText, testid: "nav-policies" },
   { to: "/ledger", label: "Payments", icon: Receipt, testid: "nav-ledger" },

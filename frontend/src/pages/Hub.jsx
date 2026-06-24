@@ -14,7 +14,7 @@ export default function Hub() {
   return (
     <div className="min-h-screen grain-bg p-6 lg:p-12">
       <div className="max-w-6xl mx-auto fade-up">
-        <div className="text-sm text-[#5C5852] tracking-wide uppercase mb-2">Family Hub</div>
+        <div className="text-sm text-[#5C5852] tracking-wide uppercase mb-2">House of PSP</div>
         <h1 className="text-4xl sm:text-5xl font-bold mb-3">Welcome home 👋</h1>
         <p className="text-[#5C5852] text-lg mb-10 max-w-2xl">One app for everything your family manages. Pick a department to open.</p>
 
