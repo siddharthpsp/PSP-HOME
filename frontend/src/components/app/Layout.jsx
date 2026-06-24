@@ -25,8 +25,8 @@ export default function Layout({ children }) {
               <ShieldCheck size={20} strokeWidth={2.2} />
             </div>
             <div>
-              <div className="font-[Manrope] font-bold text-lg text-[#2D2A26] leading-none">FamSure</div>
-              <div className="text-xs text-[#5C5852] mt-1">Family investments</div>
+              <div className="font-[Manrope] font-bold text-lg text-[#2D2A26] leading-none">House of PSP</div>
+              <div className="text-xs text-[#5C5852] mt-1">Family manager</div>
             </div>
           </Link>
         </div>
@@ -75,7 +75,7 @@ export default function Layout({ children }) {
             <div className="w-8 h-8 rounded-lg bg-[#4A6741] text-white grid place-items-center">
               <ShieldCheck size={18} />
             </div>
-            <span className="font-[Manrope] font-bold text-lg">FamSure</span>
+            <span className="font-[Manrope] font-bold text-lg">House of PSP</span>
           </Link>
           <div className="flex items-center gap-2">
             <Link to="/policies" data-testid="nav-policies-mobile" className="px-3 py-2 rounded-lg text-sm font-medium hover:bg-[#F4F1E9]">Policies</Link>

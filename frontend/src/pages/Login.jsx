@@ -57,8 +57,8 @@ export default function Login() {
               <ShieldCheck size={24} />
             </div>
             <div>
-              <div className="font-[Manrope] font-bold text-2xl">FamSure</div>
-              <div className="text-sm text-[#5C5852]">Family insurance & investments</div>
+              <div className="font-[Manrope] font-bold text-2xl">House of PSP</div>
+              <div className="text-sm text-[#5C5852]">Family manager</div>
             </div>
           </div>
 
