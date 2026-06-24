@@ -84,9 +84,7 @@ export default function Login() {
                   required
                 />
               </div>
-              <p className="text-xs text-[#5C5852] mt-2">
-                Hint: <button type="button" data-testid="login-fill-default" onClick={() => setPassword("family123")} className="font-mono font-semibold text-[#4A6741] underline hover:text-[#3B5234]">family123</button> (tap to fill)
-              </p>
+              <p className="text-xs text-[#5C5852] mt-2">Ask the family head for the shared password.</p>
             </div>
 
             <Button
