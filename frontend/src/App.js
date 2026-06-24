@@ -38,7 +38,8 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/hub" element={<Protected><Hub /></Protected>} />
-          <Route path="/" element={<Protected><Dashboard /></Protected>} />
+          <Route path="/" element={<Protected><Hub /></Protected>} />
+          <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
           <Route path="/policies" element={<Protected><Policies /></Protected>} />
           <Route path="/ledger" element={<Protected><Ledger /></Protected>} />
           <Route path="/wallet" element={<Protected><Wallet /></Protected>} />

@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ShieldCheck, Home, Car, GraduationCap, Plane, FileText, ArrowRight, Lock } from "lucide-react";
 
 const modules = [
-  { key: "insurance", title: "Insurance & Investments", desc: "LIC, mediclaim, FDs, SIPs · reminders, AI summaries, ledger", icon: ShieldCheck, to: "/", live: true, color: "#4A6741" },
+  { key: "insurance", title: "Insurance & Investments", desc: "LIC, mediclaim, FDs, SIPs · reminders, AI summaries, ledger", icon: ShieldCheck, to: "/dashboard", live: true, color: "#4A6741" },
   { key: "home", title: "Home Manager", desc: "Appliances, warranties, service contacts, bills", icon: Home, to: "#", live: false, color: "#C77B31" },
   { key: "vehicles", title: "Vehicles", desc: "RC, insurance, PUC, service history", icon: Car, to: "#", live: false, color: "#3E7B52" },
   { key: "education", title: "School & Education", desc: "Fee schedule, certificates, exam dates", icon: GraduationCap, to: "#", live: false, color: "#7B5BA1" },

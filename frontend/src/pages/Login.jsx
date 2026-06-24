@@ -18,7 +18,7 @@ export default function Login() {
     try {
       await login(password);
       toast.success("Welcome back!");
-      navigate("/");
+      navigate("/hub");
     } catch (err) {
       toast.error("Wrong family password. Try again.");
     } finally {
