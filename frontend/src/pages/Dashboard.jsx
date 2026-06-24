@@ -75,14 +75,21 @@ export default function Dashboard() {
       {allPolicies.length > 0 && (() => {
         const medical = allPolicies.filter(p => p.category === "Medical");
         const investments = allPolicies.filter(p => p.category !== "Medical");
-        const renderTable = (list, title, accent) => (
+        const renderTable = (list, title, accent) => {
+          const freqMap = { Monthly: 12, Quarterly: 4, "Half-Yearly": 2, Yearly: 1, "One-Time": 0 };
+          const totalPrem = list.reduce((s, p) => s + ((p.premium_amount || 0) * (freqMap[p.premium_frequency] ?? 1)), 0);
+          const totalSum = list.reduce((s, p) => s + (p.sum_assured || 0), 0);
+          return (
           <div className="rounded-2xl border border-[#E5E1D8] bg-white overflow-hidden mb-8">
-            <div className="px-6 py-5 border-b border-[#F0EBE0] flex items-center justify-between" style={{ background: accent + "15" }}>
+            <div className="px-6 py-5 border-b border-[#F0EBE0] flex flex-wrap items-center justify-between gap-3" style={{ background: accent + "15" }}>
               <div>
                 <h3 className="text-xl font-bold" style={{ color: accent }}>{title}</h3>
                 <p className="text-sm text-[#5C5852]">{list.length} {list.length === 1 ? "policy" : "policies"}</p>
               </div>
-              <Link to="/policies" className="text-sm flex items-center gap-1 hover:underline" style={{ color: accent }}>Manage <ArrowRight size={14}/></Link>
+              <div className="flex gap-4 text-right">
+                <div><div className="text-xs uppercase text-[#5C5852]">Yearly Premium</div><div className="font-bold text-base" style={{ color: accent }}>{formatINR(totalPrem)}</div></div>
+                <div><div className="text-xs uppercase text-[#5C5852]">Total Sum</div><div className="font-bold text-base" style={{ color: accent }}>{formatINR(totalSum)}</div></div>
+              </div>
             </div>
             {list.length === 0 ? (
               <div className="p-8 text-center text-[#5C5852] text-sm">No policies in this section yet.</div>
@@ -114,7 +121,7 @@ export default function Dashboard() {
               </div>
             )}
           </div>
-        );
+        ); };
         return <div className="mb-4">
           {renderTable(medical, "🏥 Medical Insurance", "#3E7B52")}
           {renderTable(investments, "📈 Life Insurance & Investments", "#4A6741")}
