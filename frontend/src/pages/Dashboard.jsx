@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, formatINR, daysLabel, CATEGORIES } from "@/lib/api";
 import { CalendarClock, TrendingUp, Wallet, ShieldCheck, Plus, ArrowRight, AlertCircle, RefreshCw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import GoogleCalendarWidgets from "@/components/app/GoogleCalendarWidgets";
 
 const categoryLabel = (k) => CATEGORIES.find(c => c.key === k)?.label || k;
 
@@ -71,6 +72,8 @@ export default function Dashboard() {
         <Stat testid="stat-paid-ytd" icon={Wallet} label={`Paid in ${new Date().getFullYear()}`} value={formatINR(data.total_paid_ytd || 0)} tone="soft" />
         <Stat testid="stat-upcoming" icon={CalendarClock} label="Upcoming Payments" value={data.upcoming_payments.length} tone="gold" />
       </div>
+
+      {!empty && <GoogleCalendarWidgets />}
 
       {allPolicies.length > 0 && (() => {
         const medical = allPolicies.filter(p => p.category === "Medical");

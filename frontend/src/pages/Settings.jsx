@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { KeyRound, ShieldCheck, LogOut } from "lucide-react";
+import { GoogleCalendarSyncWidget } from "@/components/app/GoogleCalendarWidgets";
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -65,6 +66,8 @@ export default function Settings() {
           </Button>
         </form>
       </div>
+
+      <GoogleCalendarSyncWidget className="mb-6" />
 
       <div className="rounded-2xl bg-white border border-[#E5E1D8] p-6">
         <h3 className="font-bold text-lg mb-2">Sign out of this device</h3>

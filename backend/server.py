@@ -786,6 +786,130 @@ async def dashboard(_=Depends(verify_token)):
         "by_member": [{"member": k, "count": v} for k, v in by_member.items()],
     }
 
+# ----- reminders / Google Calendar -----
+REMINDER_KINDS = {
+    "payment": ("next_payment_date", "Premium due"),
+    "maturity": ("maturity_date", "Maturity"),
+    "renewal": ("renewal_date", "Renewal due"),
+}
+
+def build_reminders(policies: list, days_ahead: Optional[int] = None, include_overdue: bool = True) -> list:
+    items = []
+    for p in policies:
+        for kind, (field, label) in REMINDER_KINDS.items():
+            iso = p.get(field)
+            d = days_until(iso)
+            if d is None:
+                continue
+            if days_ahead is not None and d > days_ahead:
+                continue
+            if d < 0 and not include_overdue:
+                continue
+            amount = p.get("sum_assured") if kind == "maturity" else p.get("premium_amount")
+            items.append({
+                "id": f"{p['id']}-{kind}",
+                "policy_id": p["id"], "kind": kind,
+                "title": f"{label}: {p['name']}",
+                "name": p["name"], "policy_holder": p.get("policy_holder") or "",
+                "category": p.get("category") or "", "insurer": p.get("insurer") or "",
+                "policy_number": p.get("policy_number") or "",
+                "amount": amount, "date": iso[:10], "days": d,
+            })
+    items.sort(key=lambda x: (x["days"], x["kind"]))
+    return items
+
+async def get_calendar_token(create: bool = True) -> Optional[str]:
+    s = await db.settings.find_one({"key": "calendar_token"})
+    tok = (s or {}).get("value")
+    if not tok and create:
+        tok = uuid.uuid4().hex
+        await db.settings.update_one({"key": "calendar_token"},
+                                     {"$set": {"key": "calendar_token", "value": tok}}, upsert=True)
+    return tok
+
+def ics_escape(text: str) -> str:
+    return (str(text or "").replace("\\", "\\\\").replace(";", "\\;")
+            .replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n"))
+
+def ics_fold(line: str) -> str:
+    # RFC 5545: lines longer than 75 octets are folded
+    out, cur = [], ""
+    for ch in line:
+        if len((cur + ch).encode("utf-8")) > 74:
+            out.append(cur)
+            cur = " " + ch
+        else:
+            cur += ch
+    out.append(cur)
+    return "\r\n".join(out)
+
+def build_ics(reminders: list) -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//House of PSP//FamSure Reminders//EN",
+        "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+        "X-WR-CALNAME:FamSure – Family Reminders",
+        "X-WR-CALDESC:Premium payments\\, maturities and renewals from FamSure",
+        "REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H",
+    ]
+    for r in reminders:
+        try:
+            start = date.fromisoformat(r["date"])
+        except Exception:
+            continue
+        end = start + relativedelta(days=1)
+        amt = r.get("amount")
+        amt_txt = f"₹{amt:,.0f}" if isinstance(amt, (int, float)) and amt else "—"
+        desc = (f"{r['title']}\nHolder: {r['policy_holder']}\nCategory: {r['category']}\n"
+                f"Insurer: {r['insurer'] or '—'}\nPolicy #: {r['policy_number'] or '—'}\n"
+                f"{'Sum assured' if r['kind'] == 'maturity' else 'Amount'}: {amt_txt}")
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:{r['id']}-{r['date']}@famsure",
+            f"DTSTAMP:{stamp}",
+            f"DTSTART;VALUE=DATE:{start.strftime('%Y%m%d')}",
+            f"DTEND;VALUE=DATE:{end.strftime('%Y%m%d')}",
+            f"SUMMARY:{ics_escape(r['title'] + ' (' + r['policy_holder'] + ')')}",
+            f"DESCRIPTION:{ics_escape(desc)}",
+            f"CATEGORIES:{ics_escape(r['kind'].upper())}",
+            "TRANSP:TRANSPARENT",
+        ]
+        for trigger, label in (("-P7D", "in 7 days"), ("-P1D", "tomorrow")):
+            lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"TRIGGER:{trigger}",
+                      f"DESCRIPTION:{ics_escape(r['title'] + ' ' + label)}", "END:VALARM"]
+        lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(ics_fold(l) for l in lines) + "\r\n"
+
+@api_router.get("/reminders")
+async def list_reminders(days: int = 365, _=Depends(verify_token)):
+    policies = [clean(d) async for d in db.policies.find({})]
+    return build_reminders(policies, days_ahead=days)
+
+@api_router.get("/calendar/settings")
+async def calendar_settings(_=Depends(verify_token)):
+    return {"token": await get_calendar_token(), "feed_path": "/api/calendar/feed.ics"}
+
+@api_router.post("/calendar/rotate")
+async def calendar_rotate(_=Depends(verify_token)):
+    tok = uuid.uuid4().hex
+    await db.settings.update_one({"key": "calendar_token"},
+                                 {"$set": {"key": "calendar_token", "value": tok}}, upsert=True)
+    return {"token": tok, "feed_path": "/api/calendar/feed.ics"}
+
+@api_router.get("/calendar/feed.ics")
+async def calendar_feed(key: str = Query(...)):
+    # Public (token-protected) so Google Calendar can subscribe "From URL" without the family password.
+    tok = await get_calendar_token(create=False)
+    if not tok or key != tok:
+        raise HTTPException(status_code=401, detail="Invalid calendar key")
+    policies = [clean(d) async for d in db.policies.find({})]
+    # include the last 30 days so recently-passed dates stay visible
+    reminders = [r for r in build_reminders(policies) if r["days"] >= -30]
+    return Response(content=build_ics(reminders), media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition": 'inline; filename="famsure-reminders.ics"',
+                             "Cache-Control": "no-cache"})
+
 @api_router.get("/family")
 async def family_members(_=Depends(verify_token)):
     holders = await db.policies.distinct("policy_holder")

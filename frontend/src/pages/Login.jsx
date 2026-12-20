@@ -28,7 +28,7 @@ export default function Login() {
 
   return (
     <div className="min-h-screen grain-bg flex items-center justify-center p-6">
-      <div className="hidden" />
+      <div className="hidden">
         <img
           src="https://images.unsplash.com/photo-1681311311149-7254102442de?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAxODF8MHwxfHNlYXJjaHwyfHxoYXBweSUyMGZhbWlseSUyMHBvcnRyYWl0JTIwd2FybSUyMGxpZ2h0fGVufDB8fHx8MTc4MjE3ODk4OHww&ixlib=rb-4.1.0&q=85"
           alt="Family"
